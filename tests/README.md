@@ -6,6 +6,7 @@
 
 | 目录 | 用例数 | 验证内容 |
 |---|---:|---|
+| [finance_zh](finance_zh/) | 13 | 96 道中文题的标注、证据隔离、同题分组、评分与报告生成，使用标准库即可运行 |
 | [ingestion](ingestion/) | 45 | 金十同步日期窗口、历史覆盖缺口、重复入库、凭证读写及脱敏、日期与索引覆盖、时间戳偏差 |
 | [retrieval](retrieval/) | 30 | 标题与编号切片、词典别称与集合展开、金融代码匹配、BM25 打分与 RRF 合并排名 |
 | [answers](answers/) | 29 | 日期范围、简报、发布值差、单位、证据不足、固定语料问答，以及错误引用与排行评分 |
@@ -16,6 +17,7 @@
 
 | 入口 | 输入与判定 |
 |---|---|
+| `python -m tests.finance_zh.score tests/finance_zh/results/legacy.jsonl` | 复算 96 道中文合成题的实测结果。用 `--html tests/finance_zh/artifacts/report.html` 生成离线报告，可按题型、分区和错因查看答案、引用及快讯原文。[题库与复跑方法](finance_zh/README.md) |
 | `python -m tests.retrieval.compare` | 用 12 道合成题比较旧排序和 BM25 + RRF，按新闻 ID 和切片位置判断首位、前三、前六命中和 MRR@6。加 `--local` 使用本机 2026-12-01 快照的另一组 12 题。 [脚本](retrieval/compare.py) |
 | `python -m tests.answers.check_answer_quality` | 在临时库中加载固定合成语料。通过正常问答入口，用本地生成模型回答 WTI 收盘价，核对数值、单位、引用切片及是否串用布伦特价格；另问缺行情的钯金，检查拒答。需要配置本地 MiniLM 和 Qwen，断言失败时返回非零退出码。 [脚本](answers/check_answer_quality.py) |
 | `python -m tests.jin10_pydantic.run_live_checks` | 使用本机授权，实查金十日历、分钟线和已同步快讯，并检查异常输入与证据缺口。结果写入本机的 `tests/jin10_pydantic/artifacts/`。运行前需准备本地新闻库和模型。 [实测说明](jin10_pydantic/README.md) |

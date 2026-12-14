@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>知域 · 中文金融问答评测</title>
+<style>
+*{box-sizing:border-box}
+body{margin:auto;max-width:1080px;padding:32px 4% 64px;background:#f6f7f9;color:#162c3d;font:15px/1.6 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+h1,h2,p{margin:0}h1{font-size:clamp(26px,4vw,36px);letter-spacing:-1px}h2{font-size:18px}
+header,.line,summary,.tools{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header,.line{justify-content:space-between}
+header{border-bottom:2px solid #172d41;padding-bottom:14px;margin-bottom:22px}
+small,footer,#count{font-size:13px;color:#556779}
+header b{color:#066a60;font-size:13px;letter-spacing:1px}
+section{background:white;border:1px solid #dae1e7;border-radius:12px;margin:16px 0;padding:20px}
+.stats,.bars{display:grid;grid-template-columns:repeat(4,1fr);gap:18px}
+.stats strong{display:block;font-size:27px;font-weight:650}
+.bars{grid-template-columns:1fr 1fr;gap:6px 28px;margin-top:12px}
+.bar{display:grid;grid-template-columns:4em 1fr 4em;gap:10px;align-items:center;text-align:left;padding:5px;background:transparent;color:inherit;border:1px solid transparent}
+.bar:hover,.bar[aria-pressed=true]{background:#eaf6f4;border-color:#93cfc5}
+.bar span:last-child{text-align:right}
+.track{background:#ecf0f3;border-radius:3px;height:10px;overflow:hidden}
+.track i{display:block;height:100%;background:#127b70}
+button,input,select,a{font:inherit;color:inherit;border-radius:6px;padding:6px 9px;border:1px solid #cbd6df;background:white}
+button,summary,select{cursor:pointer}
+a{background:#143849;color:white;text-decoration:none;border:none}
+.tools{margin:14px 0 6px;gap:7px}
+input{flex:1;min-width:145px}
+details{border-top:1px solid #dce4ea}
+summary{padding:13px 0;flex-wrap:nowrap}
+summary::after{content:"+";font-size:19px;color:#617289}details[open] summary::after{content:"−"}
+summary span{flex:1;overflow-wrap:anywhere}
+summary small{min-width:4em}
+summary b{font-size:13px;color:#a13a22}summary b.ok{color:#087669}
+aside{padding:14px;background:#f5f8fa;border-radius:7px;margin-bottom:15px;overflow-wrap:anywhere;white-space:pre-wrap}
+aside p{margin-bottom:10px}aside p:last-child{margin-bottom:0}
+footer{line-height:1.9}
+@media(max-width:700px){.stats{grid-template-columns:1fr 1fr}.bars{grid-template-columns:1fr}section{padding:13px}summary{gap:6px;flex-wrap:wrap}summary span{flex-basis:100%;order:3}summary::after{margin-left:auto}}
+</style>
+<header><b>知域　/　中文评测</b><small id="mode"></small></header>
+<h1>中文金融问答评测</h1>
+<p id="scope"></p>
+<section class="stats" id="metrics"></section>
+<section>
+<div class="line"><h2>各题型通过率</h2><small>点击题型筛选明细，再次点击取消</small></div>
+<div class="bars" id="bars"></div>
+</section>
+<section>
+<div class="line"><h2>逐题对照</h2><span id="count"></span></div>
+<div class="tools">
+<select id="status" aria-label="结果"><option value="">全部结果</option><option value="fail">仅未通过</option>
+<option value="refuse">可答却拒答</option>
+<option>未正确拒答</option>
+<option>数值或单位不符</option>
+<option>缺少对应主体</option>
+<option>主体或日期不符</option>
+<option>引用不符</option>
+<option value="risk">无依据风险</option><option value="ok">仅通过</option></select>
+<select id="split" aria-label="分区"><option value="">全部分区</option></select>
+<input id="query" type="search" placeholder="搜索题号、问题、品种或语言" aria-label="搜索">
+<button id="clear">重置</button>
+</div>
+<div id="rows"></div>
+</section>
+<footer>严格判分要求数值、单位、主体对应和引用集合全部正确。缺证据时须拒答且无引用和报价。额外引用会导致严格判分失败。无依据风险是规则检测的代理指标，具体错因请查阅原文。全部行情均为合成数据。筛选只影响逐题明细。</footer>
+<script type="application/json" id="data">__DATA__</script>
+<script>
+const $=id=>document.getElementById(id);
+const {report,items,news}=JSON.parse($('data').textContent);
+const languages={'zh-Hans':'简体中文','zh-Hant':'繁体中文',yue:'粤语'};
+const s=report.overall, pct=n=>n==null?'—':(100*n).toFixed(1)+'%';
+const node=(parent,tag,value='')=>{
+  const el=document.createElement(tag);el.textContent=value;parent.append(el);return el;
+};
+$('mode').textContent=report.mode+'  /  '+report.split+'  ·  '+report.dataset.slice(0,8);
+$('scope').textContent=s.total+' 道合成题，其中 '+s.answerable+' 道可答，'+(s.total-s.answerable)+' 道应拒答。';
+for(const [k,v] of [['严格通过',s.passed+' / '+s.total],['Recall@6',pct(s['recall@6'])],
+   ['引用完全匹配',pct(s.citation_exact)],['拒答正确率',pct(s.refusal_accuracy)],
+   ['数值与单位',pct(s.numeric)],['实体与数值对应',pct(s.entity_value)],
+   ['无依据风险',pct(s.unsupported_rate)],['P95 耗时',s.p95_seconds.toFixed(2)+' s'],
+   ['MRR@6',s.mrr?.toFixed(3)??'—'],['nDCG@6',s.ndcg?.toFixed(3)??'—'],
+   ['可答却拒答',s.false_refusals+' / '+s.answerable],
+   ['三种问法全对',report.multilingual.all_correct+' / '+report.multilingual.groups]]){
+  const d=node($('metrics'),'div');node(d,'small',k);node(d,'strong',v);
+}
+let category='';
+for(const split of new Set(items.map(x=>x.split))){
+  node($('split'),'option',split==='dev'?'开发集':'测试集').value=split;
+}
+for(const name of new Set(items.map(x=>x.category))){
+  const m=report.groups[name], b=node($('bars'),'button');
+  b.className='bar';b.value=name;node(b,'span',name);
+  const track=node(b,'span');track.className='track';node(track,'i').style.width=pct(m.accuracy);
+  node(b,'span',m.passed+' / '+m.total);
+  b.onclick=()=>{category=category===name?'':name;filter()};
+}
+const ids=values=>values.map(k=>k.replace('demo:flash:','#')).join(' · ')||'无';
+function verdict(x){
+  if(x.correct)return '通过';
+  if(!x.answerable)return '未正确拒答';
+  if(x.refused)return '误拒答';
+  if(!x.numeric)return '数值或单位不符';
+  if(!x.entity_match)return '缺少对应主体';
+  if(!x.entity_value)return '主体或日期不符';
+  return '引用不符';
+}
+function filter(){
+  for(const b of $('bars').children)b.setAttribute('aria-pressed',String(category===b.value));
+  const part=$('split').value, q=$('query').value.trim().toLowerCase(), st=$('status').value;
+  const subset=items.filter(x=>(!category||x.category===category)&&(!part||x.split===part)&&
+    (!st||st===verdict(x)||({fail:!x.correct,refuse:x.refused&&x.answerable,risk:x.unsupported,ok:x.correct})[st])&&
+    [x.id,x.question,x.lang,languages[x.lang],x.category,...x.targets.map(f=>f.entity)].join(' ').toLowerCase().includes(q));
+  $('count').textContent=subset.length+' 题 · '+subset.filter(x=>x.correct).length+' 通过';
+  $('rows').replaceChildren();
+  if(!subset.length)node($('rows'),'p','没有匹配的题目，请调整筛选条件。');
+  for(const x of subset){
+    const d=node($('rows'),'details'), title=node(d,'summary');
+    node(title,'small',x.id+' · '+x.category);node(title,'span',x.question);
+    node(title,'b',verdict(x)).className=x.correct?'ok':'';
+    const box=node(d,'aside');
+    function detail(k,v){node(box,'small',k);node(box,'p',v)}
+    detail('模型或规则回答',x.answer);
+    detail('预期结果',x.targets.map(f=>'11月'+news[f.source].day+'日 '+f.entity+'　'+(f.reference?(f.direction==='平'?'与':'比')+f.reference:'')+
+      (f.direction==='平'?'持平':(f.direction||'')+f.value+' '+f.unit)).join('\n')||'拒答，不附来源');
+    const gold=x.targets.map(f=>f.source);
+    detail('引用对照','预期 '+ids(gold)+'　实际 '+ids(x.cited));
+    detail('独立检索排序',ids(x.ranked));
+    for(const k of new Set([...gold,...x.cited])){
+      if(news[k])detail(ids([k])+' · 11月'+news[k].day+'日 '+news[k].time,news[k].text);
+    }
+    node(box,'small',[x.split,languages[x.lang],x.route,x.seconds.toFixed(3)+' s'].join('   /   '));
+  }
+}
+for(const id of ['query','split','status'])$(id).oninput=filter;
+$('clear').onclick=()=>{category='';for(const id of ['query','split','status'])$(id).value='';filter()};
+filter();
+</script>
+</html>
