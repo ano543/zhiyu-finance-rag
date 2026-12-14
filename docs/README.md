@@ -321,6 +321,10 @@ LICENSES/       许可证与第三方内容归属
 | 2026-12-01 | 整理 Python 包与仓库目录，统一模块启动方式。 [目录整理](https://github.com/linma922-ganla/zhiyu-finance-rag/commit/a87a324) |
 | 2026-12-02 | 补齐多证据、覆盖率和响应速度测试，加入 15 项健壮性回归。首页展示关键设计的取舍和实际桌面问答动图。 [最新开发记录](DEVLOG.md#桌面问答与异常处理) |
 
+## 贡献者
+
+- [@leolin6657](https://github.com/leolin6657) 贡献了 [96 道中文金融问答评测](../tests/finance_zh/README.md)、逐题实测记录和离线报告。
+
 ## 许可与词典来源
 
 源代码、自写文档和合成演示语料采用 Apache-2.0。金融词典采用 CC BY-SA 4.0，包含 500 条主表词条、3 条补充词条和 8 条行情关系。主表中 397 条中文释义取自中文维基百科导言首句并保留修订链接，103 条为有来源说明的模型补录。词频排名来自公开中文财经语料。 [Apache-2.0 全文](../LICENSES/Apache-2.0.txt) · [署名与来源](../LICENSES/NOTICE) · [词频方法](../data/fincuge_wordfreq/方法说明.md)

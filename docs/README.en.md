@@ -59,6 +59,10 @@ In a synthetic test, Zhiyu was asked about 美油, a common Chinese shorthand fo
 
 BM25 + reciprocal rank fusion is available as an experiment. On two small sets of 12 queries each, switching it on reduced first-place hits from 10 to 8 on synthetic data and from 9 to 7 on a one-day news snapshot. Top-three hits stayed at 12 in each comparison. The original ranker remains the default. [Evaluation notes and reproduction instructions](https://github.com/linma922-ganla/zhiyu-finance-rag/blob/main/tests/README.md)
 
+## Contributors
+
+- [@leolin6657](https://github.com/leolin6657) contributed the [96-question Chinese finance QA benchmark](https://github.com/linma922-ganla/zhiyu-finance-rag/tree/main/tests/finance_zh), per-question results, and offline report.
+
 ## License
 
 The source code and original demo corpus are distributed under Apache-2.0. The Chinese financial glossary has separate attribution and CC BY-SA 4.0 terms. The public demo uses synthetic data. [Apache-2.0](https://github.com/linma922-ganla/zhiyu-finance-rag/blob/main/LICENSES/Apache-2.0.txt) · [Glossary attribution and sources](https://github.com/linma922-ganla/zhiyu-finance-rag/blob/main/LICENSES/NOTICE)
