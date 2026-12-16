@@ -24,6 +24,7 @@ from .finance_news import (NEWS_TOPIC, canonical_news_query, collection_lookups,
                           named_collection_targets)
 from .finance_query import Lookup, find_lookups, spelling_pattern
 from .generator import LocalModelError, PromptTooLong
+from .macro import supported_macro
 from .retrieval import RRF_DEPTH, lexical_scores, ranked_candidates, reciprocal_rank_fusion, tokens
 
 
@@ -696,6 +697,8 @@ class FinanceRag:
         sources = self.retrieve_spellings(query, rows, lookups)
         if not sources:
             return refusal("本地没有检索到足以回答的金十快讯或资讯。")
+        if not supported_macro(query, sources):
+            return refusal("检索到的原文无法核实所问的宏观指标、地区与统计期。")
         if on_retrieved:
             on_retrieved(len(sources))
         targets = named_collection_targets(query)
@@ -768,7 +771,10 @@ class FinanceRag:
                 return unavailable
             if not quantities(claim) <= quantities(cited):
                 return refusal("本地证据中的数值与答案所用的单位无法对应。")
-            if not supported_claims(claim, [sources[i - 1] for i in ids]):
+            references = [sources[i - 1] for i in ids]
+            if not supported_macro(claim, references, check_values=True):
+                return refusal("引文无法核实所述宏观指标的公布值、预期或前值。")
+            if not supported_claims(claim, references):
                 return refusal("引文无法同时核实答案中的主体、日期、口径和数值。")
             cited_ids.update(ids)
         claim_units = {unit for _, unit in quantities(raw)}
