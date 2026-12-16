@@ -132,3 +132,23 @@ class FactTests(unittest.TestCase):
         self.assertEqual(result["facts"][0]["scope"], "铜")
         self.assertEqual(match_facts("青海矿业上月黄金产量多少吨", [row], [])["route"], "refusal")
         self.assertEqual(match_facts("青海矿业上月产量多少吨", [row], [])["route"], "refusal")
+
+    def test_standalone_quantity_restores_a_unique_cited_statement(self):
+        evidence = [dict(text="华城股份1月产量为 823 辆。", title="", published_at="2030-02-01", source_id="a"),
+                    dict(text="瑞川汽车1月销量为 823 辆。", title="", published_at="2030-02-01", source_id="b")]
+        with patch.object(self.rag, "retrieve_spellings", return_value=evidence), \
+             patch("zhiyu_finance.generator.generate_local", side_effect=["823辆", "PASS"]):
+            result = FinanceRag.answer_open(self.rag, "哪家公司产量达到目标", "哪家公司产量达到目标",
+                                            [], "", None)
+            self.assertIn("华城股份1月产量为 823 辆", result["answer"])
+            self.assertEqual([s["source_id"] for s in result["sources"]], ["a"])
+
+    def test_ambiguous_quantity_does_not_choose_by_retrieval_order(self):
+        evidence = [dict(text=f"{name}产量为823辆。", title="", published_at="2030-02-01", source_id=name)
+                    for name in ("华城股份", "瑞川汽车")]
+        for bare in ("823辆", "823", "823台"):
+            with patch.object(self.rag, "retrieve_spellings", return_value=evidence), \
+                 patch("zhiyu_finance.generator.generate_local", return_value=bare) as model:
+                result = FinanceRag.answer_open(self.rag, "哪家产量达标", "哪家产量达标", [], "", None)
+                self.assertEqual(result["route"], "refusal")
+                model.assert_called_once()

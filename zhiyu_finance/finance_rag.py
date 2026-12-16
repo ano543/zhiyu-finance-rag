@@ -741,14 +741,20 @@ class FinanceRag:
         except PromptTooLong as exc:
             return refusal(str(exc))
         requested_units = set(ASKED_UNIT_RE.findall(normalize_unicode('NFKC', query)))
-        bare = raw.strip().rstrip('。')
-        if NUMBER_RE.fullmatch(bare):
-            query_words = words(query)
-            candidates = [sentence.strip() for row in sources for sentence in SENTENCE_END.split(row['text'])
-                          if numbers(bare) <= numbers(sentence)]
-            if not candidates:
-                return refusal("本地新闻中找不到能核对此数值的原句。")
-            raw = max(candidates, key=lambda sentence: len(query_words & words(sentence)))
+        bare = raw.strip().rstrip("。")
+        if NUMBER_RE.fullmatch(bare) or QUANTITY_RE.fullmatch(bare):
+            # A number alone drops its subject. Restore a unique source sentence;
+            # never resolve equal numbers by retrieval order or splice in a unit.
+            matches = {}
+            for ref, row in enumerate(sources, 1):
+                for sentence in SENTENCE_END.split(row["text"]):
+                    if (numbers(bare) <= numbers(sentence) and quantities(bare) <= quantities(sentence)
+                            and words(query) & words(sentence)):
+                        matches.setdefault(sentence.strip(), ref)
+            if len(matches) != 1:
+                return refusal("引文中无法唯一确定该数值对应的主体与原句。")
+            statement, ref = next(iter(matches.items()))
+            raw = f"{statement} [{ref}]"
         if PLAN_TIME_RE.search(question) and not re.search(r"计划|目标|拟|预计", raw):
             raw = "据快讯所述计划，" + raw
         lines = [line.strip() for line in raw.splitlines() if line.strip()]
