@@ -19,6 +19,7 @@ Demo = "https://www.zhihu.com/project/detail/30901"
 Issues = "https://github.com/linma922-ganla/zhiyu-finance-rag/issues"
 
 [project.scripts]
+zhiyu-web = "zhiyu_finance.web:main"
 zhiyu-finance = "zhiyu_finance.__main__:main"
 zhiyu-build-demo = "zhiyu_finance.demo.build_demo_db:main"
 
@@ -37,3 +38,4 @@ include-package-data = false
 [tool.setuptools.dynamic]
 dependencies = {file = ["config/requirements-core.txt"]}
 optional-dependencies.local-models = {file = ["config/requirements-models.txt"]}
+optional-dependencies.web = {file = ["config/requirements-web.txt"]}

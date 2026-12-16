@@ -205,6 +205,7 @@ def summarize(task: ReviewTask, snapshot: ReviewSnapshot, *, demo: bool = False,
         lines[-1] += f"前值 {event.previous:f}%。"
     lines.append(f"公布后 {task.minutes} 分钟，比较两端边界前一分钟标签的 K 线收盘价。")
     series = {item.code: item for item in snapshot.quotes}
+    movements = []
     for code in task.instruments:
         label, unit, _ = INSTRUMENTS[code]
         quote = series.get(code)
@@ -212,11 +213,16 @@ def summarize(task: ReviewTask, snapshot: ReviewSnapshot, *, demo: bool = False,
             prices = (gaps or {}).get(code, "数据源缺少该品种行情")
         else:
             prices = window_prices(task, event, quote)
+        movement = {"code": code, "label": label, "unit": unit}
+        movements.append(movement)
         if isinstance(prices, str):
+            movement["missing"] = prices
             lines.append(f"• {label}（{code}）证据不足。{prices}。")
             continue
         before, after = prices
         change = (after - before) / before * 100
+        movement.update(before=f"{before:f}", after=f"{after:f}",
+                        change_pct=f"{change:+.2f}", source=quote.source)
         lines.append(f"• {label}（{code}）{change:+.2f}%，{start:%H:%M} 的 {before:f} "
                      f"→ {end:%H:%M} 的 {after:f} {unit}（{quote.source}）。")
     window_end = event.published_at + timedelta(minutes=task.minutes)
@@ -228,7 +234,10 @@ def summarize(task: ReviewTask, snapshot: ReviewSnapshot, *, demo: bool = False,
     else:
         lines.append("快讯证据不足。复盘窗口内暂无可用的相关快讯。")
     return {"answer": "\n".join(lines), "sources": [item.model_dump(mode="json") for item in news[:4]],
-            "route": "cpi_review"}
+            "route": "cpi_review",
+            "review": {"event": event.model_dump(mode="json"), "synthetic": demo or snapshot.synthetic,
+                       "minutes": task.minutes, "start": start.isoformat(), "end": end.isoformat(),
+                       "movements": movements}}
 
 
 def review_failure(message: str) -> dict:

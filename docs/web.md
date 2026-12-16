@@ -1,0 +1,36 @@
+# 本地 Web 服务
+
+在仓库根目录使用 Python 3.12，推荐独立虚拟环境。
+
+```sh
+python -m pip install ".[web]"
+zhiyu-web
+```
+
+服务仅监听 [127.0.0.1:8000](http://127.0.0.1:8000)。源码开发时也可以安装 `config/requirements-core.txt` 与 `config/requirements-web.txt`，执行 `python -m zhiyu_finance.web`。命令行离线体验可运行 `python -m zhiyu_finance --demo --lightweight --cli "美油和布油收盘价是多少？"`。
+
+## 数据和模型
+
+| ZHIYU_WEB_MODE | 数据来源 | 行为 |
+| --- | --- | --- |
+| demo（默认） | 进程私有的临时合成库 | 13 条手写记录，锚点 2026-11-30，退出即清理。无需密钥、模型或联网 |
+| snapshot | ZHIYU_SOURCE_DB | 只读已有 SQLite 新闻库，规则和原文问答 |
+| local | ZHIYU_SOURCE_DB | 在原有问答管线上使用向量索引与本地模型，另需安装 local-models 依赖和权重 |
+
+非演示模式沿用桌面版的 CPI 快照配置。仅当主动设置 `ZHIYU_CPI_LIVE=1` 并配置授权后才会查询在线行情。新闻问答默认检索最近同步日向前 7 个自然日，明确的日期优先。详见[事实核验](fact-verification.md)。
+
+服务面向单人本地使用，不含身份认证。请勿直接暴露到公网。服务端进程独占一个问答实例，串行执行检索与生成。请求中不能指定数据库路径、模型地址或密钥。默认接受 localhost 和回环地址的 Host 头。使用可信反向代理时可通过 `ZHIYU_WEB_HOSTS` 指定逗号分隔的主机名，并配置访问控制、TLS 和限流。
+
+## HTTP 接口
+
+```sh
+curl http://127.0.0.1:8000/healthz
+curl http://127.0.0.1:8000/api/status
+curl -H 'Content-Type: application/json' -d '{"question":"美油和布油收盘价是多少？"}' http://127.0.0.1:8000/api/ask
+curl -N -H 'Content-Type: application/json' -d '{"question":"贵金属最近行情怎么样"}' http://127.0.0.1:8000/api/ask/stream
+```
+
+- `GET /openapi.json` 提供接口契约。问题去除首尾空白后允许 1 到 512 字符，非法输入返回 422。
+- `POST /api/ask` 返回原始答案、路由、证据、处理耗时、是否合成以及结构化事实或 CPI 事件。状态 `verified` 代表已逐项核对，`sourced` 代表有引用，`partial` 代表缺少部分证据，`refused` 代表拒答。拒答仍是正常结果。
+- `POST /api/ask/stream` 使用 SSE。收到 `progress` 后等待一次 `result` 或 `error`，只传送经过核对的最终答案。普通请求的后端不可用错误返回 503。
+- 问题和答案不会由 Web 服务持久化。返回来源采用字段白名单，不包含原始链接的查询参数。
