@@ -42,3 +42,32 @@ curl -N -H 'Content-Type: application/json' -d '{"question":"贵金属最近行�
     python -m pip install playwright
     python -m playwright install chromium
     python tests/web_smoke.py
+
+## Docker Compose
+
+在仓库根目录运行以下命令，等待服务通过健康检查，打开 http://127.0.0.1:8000 。停止时使用最后一条命令。
+
+    docker compose up --build -d --wait
+    docker compose ps
+    docker compose down
+
+首次构建需要访问 Docker Hub 和 PyPI。运行时不需要网络、GPU、权重或授权密钥。默认只发布到宿主机回环地址。端口冲突时可在启动前设置 ZHIYU_PORT。生产镜像只安装核心依赖与 Web 依赖，进程使用 UID 10001，文件系统只读，合成数据在临时目录内生成。
+
+如需使用自己的新闻库，可在本机创建以下覆盖文件，放在仓库外，替换为只读快照的绝对路径。确保快照已合并 WAL，且容器用户具有只读权限。使用 docker compose -f compose.yaml -f /path/to/override.yaml up -d --build --wait 启动。
+
+```yaml
+services:
+  web:
+    environment:
+      ZHIYU_WEB_MODE: snapshot
+      ZHIYU_SOURCE_DB: /app/news.sqlite3
+    volumes:
+      - type: bind
+        source: /absolute/path/to/news.sqlite3
+        target: /app/news.sqlite3
+        read_only: true
+        bind:
+          create_host_path: false
+```
+
+构建上下文只包含打包必需文件。使用组织代理时，构建配置支持可选的 BuildKit secret `pip_ca`，值为组织信任的 PEM 格式 CA 包，仅在安装依赖时挂载。无需关闭 HTTPS 证书校验。

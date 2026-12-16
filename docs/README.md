@@ -21,7 +21,9 @@
 
 ![知域金融浏览器工作台，展示两种原油的收盘价、涨跌幅与原文](../demo/screenshots/web-workbench.png)
 
-在仓库根目录使用 Python 3.12 执行以下命令，再打开 [本地工作台](http://127.0.0.1:8000)。默认使用合成语料，无需模型、金十账号或 API 密钥。
+在仓库根目录执行 `docker compose up --build -d --wait`，打开 [本地工作台](http://127.0.0.1:8000)。默认使用合成语料，无需模型、金十账号或 API 密钥。[容器配置与只读挂载](web.md#docker-compose)
+
+已有 Python 3.12 时也可直接启动。
 
 ```sh
 python -m pip install ".[web]"

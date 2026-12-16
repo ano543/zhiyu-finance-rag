@@ -1,0 +1,21 @@
+# Deny by default, including .env files, SQLite, logs, weights and Git metadata.
+**
+!pyproject.toml
+!LICENSE
+!LICENSES/Apache-2.0.txt
+!LICENSES/NOTICE
+!docs/README.en.md
+!config/requirements-core.txt
+!config/requirements-web.txt
+!config/requirements-models.txt
+!data/fincuge_wordfreq/维基金融词典Top500.json
+!data/fincuge_wordfreq/方法说明.md
+!demo/__init__.py
+!demo/build_demo_db.py
+!demo/fixtures/demo_corpus.json
+!demo/fixtures/cpi_review.json
+!zhiyu_finance/*.py
+!zhiyu_finance/web_assets/*.js
+!zhiyu_finance/web_assets/*.css
+!zhiyu_finance/web_assets/*.html
+!zhiyu_finance/web_assets/*.svg

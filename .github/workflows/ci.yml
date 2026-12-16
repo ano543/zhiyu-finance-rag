@@ -19,3 +19,19 @@ jobs:
       - run: python -m pip install -r config/requirements-core.txt ${{ matrix.extra }}
       - run: python -m unittest discover -v
       - run: python -m tests.finance_zh.score tests/finance_zh/results/legacy.jsonl > /dev/null
+
+  container:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: docker compose up --build -d --wait --wait-timeout 90
+      - run: python -m pip install playwright
+      - run: python tests/web_smoke.py --chromium "$(command -v google-chrome)"
+      - if: failure()
+        run: docker compose logs --tail 80
+      - if: always()
+        run: docker compose down
