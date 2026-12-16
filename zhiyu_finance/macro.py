@@ -3,6 +3,8 @@ from decimal import Decimal
 import re
 from unicodedata import normalize
 
+from .releases import normalize_fields
+
 
 LABEL = re.compile(
     r"(?P<region>美国|日本|中国|欧元区|英国|加拿大|德国|澳大利亚|法国|韩国|新西兰|瑞士|印度|巴西)?"
@@ -12,7 +14,8 @@ LABEL = re.compile(
 )
 PERCENT = r"([-+]?\d+(?:\.\d+)?)%"
 ACTUAL = re.compile(r"(?:的)?(?:公布值|实际值)?(?:录得|为|是|:|报)?" + PERCENT)
-REFERENCE = re.compile(r"(?:的)?(?:市场)?(预期|前值)(?:为|是|:)?" + PERCENT)
+REFERENCE = re.compile(r"(市场预期|(?:修正[前后])?前值)(?:为|是|:)?" + PERCENT)
+REVISION = re.compile(r"前值由" + PERCENT + r"修[正订]为" + PERCENT)
 
 
 def normal(text: str) -> str:
@@ -29,12 +32,22 @@ def mentions(text: str):
         matches = list(LABEL.finditer(sentence))
         for n, match in enumerate(matches):
             end = matches[n + 1].start() if n + 1 < len(matches) else len(sentence)
-            tail = sentence[match.end():end]
+            tail = normalize_fields(sentence[match.end():end])
             fields = {}
+
+            def record(role, raw):
+                value = Decimal(raw)
+                # Repeated, contradictory values cannot prove either claim.
+                fields[role] = value if fields.get(role, value) == value else None
+
             if actual := ACTUAL.match(tail):
-                fields["实际值"] = Decimal(actual[1])
+                record("实际值", actual[1])
             for reference in REFERENCE.finditer(tail):
-                fields[reference[1]] = Decimal(reference[2])
+                record(reference[1], reference[2])
+            for revision in REVISION.finditer(tail):
+                record("修正前前值", revision[1])
+                record("修正后前值", revision[2])
+                record("前值", revision[2])
             yield match.groupdict(), fields
 
 
@@ -46,7 +59,7 @@ def supported_macro(text: str, sources: list[dict], *, check_values: bool = Fals
     evidence = [item for row in sources for item in mentions(row["text"])]
     for claim, values in claims:
         if not any(all(not value or key[key_name] == value for key_name, value in claim.items())
-                   and (not check_values or all(fields.get(role) == v for role, v in values.items()))
+                   and (not check_values or all(v is not None and fields.get(role) == v for role, v in values.items()))
                    for key, fields in evidence):
             return False
     return True

@@ -21,6 +21,7 @@ from .config import SOURCE_DB
 from .cpi_review import CpiRelease
 from .finance_rag import EmptyCorpusError, FinanceRag, MAX_QUESTION_CHARS
 from .generator import LocalModelError
+from .releases import ReleaseComparison
 from .snapshot import SnapshotRag, temporary_demo
 
 
@@ -82,6 +83,7 @@ class Answer(BaseModel):
     elapsed_ms: float
     sources: list[Source]
     facts: list[VerifiedFact] = Field(default_factory=list)
+    comparisons: list[ReleaseComparison] = Field(default_factory=list)
     review: Review | None = None
 
 

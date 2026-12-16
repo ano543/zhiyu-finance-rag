@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Callable
 from contextlib import closing
+from dataclasses import asdict
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from functools import cached_property
@@ -24,7 +25,9 @@ from .finance_news import (NEWS_TOPIC, canonical_news_query, collection_lookups,
                           named_collection_targets)
 from .finance_query import Lookup, find_lookups, mentions_asset, quote_targets, spelling_pattern
 from .generator import LocalModelError, PromptTooLong
-from .macro import supported_macro
+from .macro import mentions, supported_macro
+from .releases import (RELEASE_PERIOD_RE, RELEASE_RE, ComparisonError, comparisons, release_label,
+                       release_question, subtract)
 from .retrieval import BY_DATE, RRF_DEPTH, lexical_scores, ranked_candidates, reciprocal_rank_fusion, spread_dates, tokens
 
 
@@ -49,16 +52,6 @@ def quantities(text: str) -> set[tuple[Decimal, str]]:
 SOURCE_RE = re.compile(r"\[([0-9]+(?:\s*[,，、]\s*[0-9]+)*)\]")
 URL_RE = re.compile(r"(?:https?://|www\.)[^\s<>\[\]()【】。！？；，、]+", re.IGNORECASE)
 LINK_RE = re.compile(r"\[([^\]\n]+)\]\((?:https?://|www\.)[^)\n]+\)", re.IGNORECASE)
-VALUE = r"[-+−]?\d+(?:,\d{3})*(?:\.\d+)?(?:%|万人|万桶|千桶|人|万|亿|点|桶)?"
-RELEASE_RE = re.compile(
-    rf"(?P<label>[^,，。！？：:]+?)\s+(?P<actual>{VALUE})[,，]"
-    rf"(?:预期(?P<expected>{VALUE})(?:[,，]|(?=。?$)))?"
-    rf"(?:前值(?:(?P<prior>{VALUE})|由(?P<old>{VALUE})修正为(?P<revised>{VALUE})))?。?"
-)
-RELEASE_PERIOD_RE = re.compile(r"至\d{1,2}月\d{1,2}日当周|\d{1,2}月|第[一二三四1-4]季度")
-EXPECTED_DIFF_RE = re.compile(r"(?:超[过出]?|高于|低于|比|较|与|距离)(?:市场)?预期.*(?:多少|差距|差值|百分点)|(?:预期|公布值与预期)差(?:多少|值|距)")
-PRIOR_DIFF_RE = re.compile(r"(?:比|较|与|相对|高于|低于)前值.*(?:多少|差距|差值|百分点)")
-VALUE_PARTS_RE = re.compile(r"([-+−]?\d+(?:,\d{3})*(?:\.\d+)?)(.*)")
 ITEM_REQUEST_RE = re.compile(r"第\s*((?:\d{1,2}\s*[,，、和与及]\s*)*\d{1,2})\s*(?:条|项)")
 ADDITIONAL_REQUEST_RE = re.compile(r"[?？]\s*\S|为什么|原因|影响|意味着|如何解读|怎么看|另外|另请|并给|并分析|并解释")
 EXHAUSTIVE_RE = re.compile(r"逐条|全量|一整天|全部|所有(?:新闻|快讯|资讯|条目)|每一条")
@@ -145,12 +138,6 @@ def slice_text(text: str, tokenizer) -> list[str]:
     return chunks
 
 
-def release_label(text: str) -> str:
-    text = normalize_unicode("NFKC", text).casefold()
-    text = text.replace("同比", "年率").replace("环比", "月率").replace("物价指数", "")
-    return re.sub(r"[\s，、。？！?！:：]", "", text)
-
-
 def numbers(text: str) -> set[str]:
     return {token.replace(",", "").replace("−", "-").removeprefix("+")
             for token in NUMBER_RE.findall(normalize_unicode("NFKC", text))}
@@ -167,16 +154,10 @@ def refusal(reason: str) -> dict:
 
 
 def release_difference(actual: str, reference: str, label: str) -> str | None:
-    lhs, rhs = VALUE_PARTS_RE.fullmatch(actual), VALUE_PARTS_RE.fullmatch(reference)
-    if lhs[2] != rhs[2]:
+    try:
+        return subtract("实际值", actual, label, reference).sentence()
+    except ComparisonError:
         return None
-    delta = Decimal(lhs[1].replace(",", "").replace("−", "-")) - Decimal(
-        rhs[1].replace(",", "").replace("−", "-"))
-    if delta == 0:
-        return f"实际值与{label}持平。"
-    rendered = format(abs(delta).normalize(), "f")
-    unit = " 个百分点" if lhs[2] == "%" else lhs[2]
-    return f"实际值比{label}{'高' if delta > 0 else '低'} {rendered}{unit}。"
 
 
 class FinanceRag:
@@ -398,15 +379,11 @@ class FinanceRag:
             """, days).fetchall()
 
     def match_release(self, question: str, rows: list[sqlite3.Row]) -> dict | None:
-        # An explicit correction request is not a second independent question.
-        question = re.sub(r"[?？]请(?:核实|核对|更正|采用修正后前值)[。.]?$", "？", question)
-        compare_expected = bool(EXPECTED_DIFF_RE.search(question))
-        compare_prior = bool(PRIOR_DIFF_RE.search(question))
-        if (not re.search(r"多少|什么数|实际值|前值|预期|公布值|公布的数据", question)
+        question, vintage = release_question(question)
+        if (not re.search(r"多少|什么数|实际值|前值|预期|公布值|公布的数据|百分点|基点|bp", question, re.I)
                 or ADDITIONAL_REQUEST_RE.search(question)
                 or len(re.findall(r"多少|什么数", question)) > 1
-                or re.search(r"同时|以及|和(?!市场预期|预期|前值|实际值|公布值)[^，。？?]{2,30}(?:是多少|有何|分别)", question)
-                or (not (compare_expected or compare_prior) and re.search(r"相比|比较|差多少", question))):
+                or re.search(r"同时|以及|和(?!市场预期|预期|前值|实际值|公布值|修[正订])[^,。?]{2,30}(?:是多少|有何|分别)", question)):
             return None
         query = release_label(question)
         can_drop_period = not RELEASE_PERIOD_RE.search(query)
@@ -419,16 +396,24 @@ class FinanceRag:
                 continue
             label = release_label(match["label"])
             names = [label, RELEASE_PERIOD_RE.sub("", label)] if can_drop_period else [label]
-            if any(name and name in query for name in names):
-                matches.append((row, match))
-        if len(matches) != 1:
+            for name in names:
+                if name and name in query:
+                    before, _, tail = query.partition(name)
+                    if re.search(r"预期|前值|实际值|公布值|比|较|修[正订]", before):
+                        tail = before + tail
+                    matches.append((row, match, tail))
+                    break
+        if not matches:
             return None
-        row, match = matches[0]
-        prior = match["revised"] or match["prior"]
-        if "预期" in question and not match["expected"]:
-            return refusal("本地快讯缺少市场预期值。")
-        if "前值" in question and not prior:
-            return refusal("本地快讯缺少前值。")
+        if len(matches) > 1 or len(list(mentions(question))) > 1:
+            return refusal("无法唯一确定一条发布记录，请指定日期并分开查询各项指标。")
+        row, match, tail = matches[0]
+        if not supported_macro(question, [row]):
+            return refusal("快讯无法确认所问的地区、统计期、指标或频率。")
+        try:
+            differences = comparisons(tail, match, vintage)
+        except ComparisonError as exc:
+            return refusal(str(exc))
         parts = [f"实际值 {match['actual']}"]
         if match["expected"]:
             parts.append(f"市场预期 {match['expected']}")
@@ -437,17 +422,9 @@ class FinanceRag:
         elif match["prior"]:
             parts.append(f"前值 {match['prior']}")
         answer = f"{match['label']}：{'，'.join(parts)}。"
-        comparisons = []
-        if compare_expected:
-            comparisons.append((match["expected"], "市场预期"))
-        if compare_prior:
-            comparisons.append((prior, "修正后前值" if match["revised"] else "前值"))
-        for reference, label in comparisons:
-            difference = release_difference(match["actual"], reference, label)
-            if difference is None:
-                return refusal(f"实际值与{label}的单位不同，无法直接计算差值。")
-            answer += difference
+        answer += "".join(item.sentence() for item in differences)
         return {"answer": answer + " [1]",
+                "comparisons": [asdict(item) for item in differences],
                 "sources": [{**self.source_fields(row), "ref": 1}]}
 
     def match_numbered(self, question: str, rows: list[sqlite3.Row]) -> dict | None:

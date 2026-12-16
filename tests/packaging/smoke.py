@@ -34,6 +34,9 @@ def main():
             assert db.execute("SELECT count(*) FROM articles").fetchone() == (13,)
     quotes = cli("zhiyu-finance", "--lightweight", "--demo", "--cli", "美油和布油收盘价是多少？")
     assert "67.05" in quotes and "71.20" in quotes
+    release = cli("zhiyu-finance", "--lightweight", "--demo", "--cli",
+                  "美国11月CPI同比市场预期比前值差多少个基点？")
+    assert "市场预期比前值高 20 个基点" in release
     output = cli("zhiyu-finance", "--demo", "--cli",
                  "2026年11月美国CPI公布后30分钟，现货黄金、美元指数和纳指期货怎么走？")
     for expected in ("XAUUSD", "+0.50%", "DXY", "-0.30%", "纳指期货（NQ）证据不足"):

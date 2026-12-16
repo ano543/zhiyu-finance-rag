@@ -38,9 +38,29 @@ curl -N -H 'Content-Type: application/json' -d '{"question":"贵金属最近行�
 - `POST /api/ask/stream` 使用 SSE。收到 `progress` 后等待一次 `result` 或 `error`，只传送经过核对的最终答案。普通请求的后端不可用错误返回 503。
 - 问题和答案不会由 Web 服务持久化。返回来源采用字段白名单，不包含原始链接的查询参数。
 
+### 宏观差值示例
+
+在默认演示服务中询问市场预期与前值之差。
+
+```sh
+curl -H 'Content-Type: application/json' -d '{"question":"美国11月CPI同比市场预期比前值差多少个基点？"}' http://127.0.0.1:8000/api/ask
+```
+
+回答的 `route` 为 `release`，`status` 为 `sourced`。网页展示减法和原文入口。普通请求与 SSE 结果的 `comparisons` 数组均包含下列计算。
+
+```json
+{
+  "left_field": "市场预期", "left_value": "3.20%",
+  "right_field": "前值", "right_value": "3.00%",
+  "difference": "20", "unit": "基点", "ref": 1
+}
+```
+
+两侧数值保留原文精度和单位。`difference` 是左值减右值后按输出单位表示的十进制字符串，负数表示左侧较低，持平时为 `"0"`。`ref` 指向同一响应中对应的 `sources[].ref`。未计算差值或拒答时数组为空。详见[前值修正与换算](fact-verification.md#宏观发布)。
+
 ## 浏览器回归
 
-使用另一个终端，在仓库根目录执行以下命令。需要先启动默认演示服务。脚本分别在 1440、1080 和 390 像素宽度下检查引用、重新提问、日期选择、回到问答、拒答、复盘缺口以及 HTML 文本安全。可传入 --chromium 指定本机浏览器路径，或用 --screenshots 指定截图目录。
+使用另一个终端，在仓库根目录执行以下命令。需要先启动默认演示服务。脚本分别在 1440、1080 和 390 像素宽度下检查引用、差值算式、重新提问、日期选择、回到问答、拒答、复盘缺口以及 HTML 文本安全。可传入 --chromium 指定本机浏览器路径，或用 --screenshots 指定截图目录。
 
     python -m pip install playwright
     python -m playwright install chromium

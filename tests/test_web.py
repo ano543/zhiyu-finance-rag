@@ -54,6 +54,20 @@ class WebTests(unittest.TestCase):
             self.assertEqual(f["source_id"], source["source_id"])
             self.assertIn(f["quote"], source["text"])
 
+    def test_release_arithmetic_keeps_original_values_and_evidence(self):
+        question = "美国11月CPI同比市场预期比前值差多少个基点？"
+        result = self.ask(question)
+        self.assertEqual((result["route"], result["status"]), ("release", "sourced"))
+        self.assertEqual(result["comparisons"], [{
+            "left_field": "市场预期", "left_value": "3.20%", "right_field": "前值",
+            "right_value": "3.00%", "difference": "20", "unit": "基点", "ref": 1,
+        }])
+        self.assertEqual(result["sources"][0]["ref"], 1)
+        self.assertIn("预期3.20%，前值3.00%", result["sources"][0]["text"])
+        refused = self.ask(question + "请采用修正后前值。")
+        self.assertEqual(refused["status"], "refused")
+        self.assertEqual(refused["comparisons"], [])
+
     def test_cpi_has_only_observed_endpoints_and_marks_missing_market(self):
         result = self.ask("2026年11月美国CPI公布后30分钟，现货黄金、美元指数和纳指期货怎么走？")
         self.assertEqual(result["status"], "partial")

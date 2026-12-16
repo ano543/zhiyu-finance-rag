@@ -160,6 +160,14 @@ function excerpt(result) {
     }
     node.append(row);
   }
+  for (const item of result.comparisons || []) {
+    const unit = ["百分点", "基点"].includes(item.unit) ? "个" + item.unit : item.unit;
+    const right = /^[−+-]/.test(item.right_value) ? "(" + item.right_value + ")" : item.right_value;
+    node.append(el("div", "calculation", icon("pulse"), el("div", "",
+      "差值 ", el("strong", "", item.difference + " " + unit),
+      el("small", "", item.left_field + " " + item.left_value + " − " + item.right_field + " " + right)),
+      citation(item.ref, result)));
+  }
   return node;
 }
 
