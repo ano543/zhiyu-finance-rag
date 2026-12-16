@@ -13,8 +13,6 @@ from time import perf_counter, process_time
 import traceback
 from unittest.mock import patch
 
-import torch
-
 from demo.build_demo_db import build
 from zhiyu_finance import generator
 from zhiyu_finance.config import EMBED_DIR, GEN_DIR
@@ -69,6 +67,8 @@ def batch(rag, name, samples, concurrency):
 
 
 def main():
+    import torch  # Only the benchmark needs model dependencies.
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--samples", type=int, default=20)
     parser.add_argument("--concurrency", type=int, default=2)

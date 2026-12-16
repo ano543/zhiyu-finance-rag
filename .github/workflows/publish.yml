@@ -2,10 +2,11 @@ name: Publish Python package
 on:
   workflow_dispatch:
     inputs:
-      production:
-        description: Also publish the tested artifacts to PyPI
-        type: boolean
-        default: false
+      target:
+        description: Build only, test upload, or publish to both indexes
+        type: choice
+        options: [build, testpypi, pypi]
+        default: build
 
 permissions:
   contents: read
@@ -19,6 +20,7 @@ jobs:
         with:
           python-version: '3.12'
       - name: Check release tag
+        if: inputs.target != 'build'
         run: |
           python - <<'PY'
           import os, tomllib
@@ -40,6 +42,7 @@ jobs:
           name: distributions
           path: dist/
   testpypi:
+    if: inputs.target == 'testpypi' || inputs.target == 'pypi'
     needs: build
     runs-on: ubuntu-latest
     environment: testpypi
@@ -54,8 +57,10 @@ jobs:
         with:
           repository-url: https://test.pypi.org/legacy/
           skip-existing: true
+          # Empty by default: use the testpypi environment's trusted publisher.
+          password: ${{ secrets.TESTPYPI_API_TOKEN }}
   pypi:
-    if: inputs.production
+    if: inputs.target == 'pypi'
     needs: testpypi
     runs-on: ubuntu-latest
     environment: pypi
