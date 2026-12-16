@@ -28,7 +28,18 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Use a clean Docker client for the public base image
+        run: |
+          config_dir="$(mktemp -d "$RUNNER_TEMP/zhiyu-docker.XXXXXX")"
+          echo "DOCKER_CONFIG=$config_dir" >> "$GITHUB_ENV"
       - run: docker compose up --build -d --wait --wait-timeout 90
+      - name: Verify non-root user and read-only filesystem
+        run: |
+          docker compose exec -T web python - <<'PY'
+          import os
+          assert os.geteuid() != 0, "web must run as a non-root user"
+          assert os.statvfs("/").f_flag & os.ST_RDONLY, "root filesystem must be read-only"
+          PY
       - run: python -m pip install playwright
       - run: python tests/web_smoke.py --chromium "$(command -v google-chrome)"
       - if: failure()

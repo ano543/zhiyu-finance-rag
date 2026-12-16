@@ -56,6 +56,8 @@ curl -N -H 'Content-Type: application/json' -d '{"question":"贵金属最近行�
 
 首次构建需要访问 Docker Hub 和 PyPI。运行时不需要网络、GPU、权重或授权密钥。默认只发布到宿主机回环地址。端口冲突时可在启动前设置 ZHIYU_PORT。生产镜像只安装核心依赖与 Web 依赖，进程使用 UID 10001，文件系统只读，合成数据在临时目录内生成。
 
+GitHub Actions 为容器回归任务创建临时 `DOCKER_CONFIG`，匿名拉取公开的 Python 基础镜像，避免复用运行器上失效的登录信息。该配置仅用于当前任务，不修改开发机的登录状态。容器健康检查通过后，CI 会在容器内确认进程以非 root 用户运行且根文件系统只读，再执行浏览器测试。若日志在获取镜像令牌时出现 HTTP 429，仍可能受到 Docker Hub 的匿名请求限流。
+
 如需使用自己的新闻库，可在本机创建以下覆盖文件，放在仓库外，替换为只读快照的绝对路径。确保快照已合并 WAL，且容器用户具有只读权限。使用 docker compose -f compose.yaml -f /path/to/override.yaml up -d --build --wait 启动。
 
 ```yaml
