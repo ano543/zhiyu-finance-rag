@@ -15,6 +15,7 @@ zhiyu-web
 | --- | --- | --- |
 | demo（默认） | 进程私有的临时合成库 | 13 条手写记录，锚点 2026-11-30，退出即清理。无需密钥、模型或联网 |
 | snapshot | ZHIYU_SOURCE_DB | 只读已有 SQLite 新闻库，规则和原文问答 |
+| compatible | ZHIYU_SOURCE_DB | BM25 与显式配置的兼容模型服务，详见文末 |
 | local | ZHIYU_SOURCE_DB | 在原有问答管线上使用向量索引与本地模型，另需安装 local-models 依赖和权重 |
 
 非演示模式沿用桌面版的 CPI 快照配置。仅当主动设置 `ZHIYU_CPI_LIVE=1` 并配置授权后才会查询在线行情。新闻问答默认检索最近同步日向前 7 个自然日，明确的日期优先。详见[事实核验](fact-verification.md)。
@@ -71,3 +72,19 @@ services:
 ```
 
 构建上下文只包含打包必需文件。使用组织代理时，构建配置支持可选的 BuildKit secret `pip_ca`，值为组织信任的 PEM 格式 CA 包，仅在安装依赖时挂载。无需关闭 HTTPS 证书校验。
+
+## 可选的兼容模型接口
+
+如果本机已经运行支持 Chat Completions 的推理服务，可以用只读 SQLite、BM25 和已有模型进行开放问答。结构化查询、事件复盘等本地规则仍然优先。此模式无需安装 PyTorch 和 MiniLM。
+
+```sh
+export ZHIYU_CHAT_BASE_URL=http://127.0.0.1:11434/v1
+export ZHIYU_CHAT_MODEL=your-local-model
+python -m zhiyu_finance --demo --compatible --cli "WTI 原油的快讯里提到了什么行情？"
+```
+
+模型名需改为本地服务已加载的名称。Web 端另设 `ZHIYU_SOURCE_DB` 为已有新闻库的完整路径，设置 `ZHIYU_WEB_MODE=compatible` 后执行 `zhiyu-web`。演示模式、只读模式和本地 Qwen 模式均不自动启用兼容接口。容器内 127.0.0.1 指向容器自身。
+
+- 服务地址填写到版本前缀，程序追加 `/chat/completions`。可按需设置 `ZHIYU_CHAT_API_KEY`，请勿在 URL 或仓库内写密钥。
+- 使用外部地址时，**问题、召回的新闻原文和候选回答会发送到所配置的服务**。需要 HTTPS 和 `ZHIYU_ALLOW_REMOTE_MODEL=1` 同时满足。请确认具有材料传输授权，并自行确认服务费用。客户端关闭环境代理和跳转，服务出错不转发响应正文。
+- 每次开放问答至多请求两次。先生成，再通过本地数字、单位、引用和可解析事实检查，最后请求审核。审核失败或输出被截断时不展示未经核对的草稿。

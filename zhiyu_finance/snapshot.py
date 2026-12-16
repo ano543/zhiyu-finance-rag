@@ -55,4 +55,6 @@ class SnapshotRag(FinanceRag):
         return [self.source_fields(rows[i]) for i in ranked_candidates(scores, scores > 0, limit)]
 
     def answer_open(self, question, query, rows, prefix, on_retrieved):
+        if self.completion is not None:
+            return super().answer_open(question, query, rows, prefix, on_retrieved)
         return refusal("只读模式没有匹配到可核对的事实。请明确日期、品种和指标，或改用本地模型模式。")

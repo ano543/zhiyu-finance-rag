@@ -215,6 +215,10 @@ async function boot() {
     $("#connection").className = "connected";
     $("#dataset span").textContent = status.synthetic ? "合成演示库" : "本地新闻库";
     $("#notice").textContent = (status.synthetic ? "当前使用合成演示数据，" : "内容仅供研究参考，") + "不构成投资建议。";
+    if (status.remote_model) {
+      $("#connection").textContent = "已启用外部模型";
+      $("#notice").textContent = "开放问题和召回原文会发送到已配置的外部模型。内容不构成投资建议。";
+    }
     for (const d of [...status.dates].reverse()) $("#day").append(new Option(d, d));
     if (status.synthetic) ask(examples[0][1]);
     else fresh();

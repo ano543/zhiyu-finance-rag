@@ -26,7 +26,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--index-only", action="store_true", help="只建立索引后退出")
     parser.add_argument("--reindex", action="store_true", help="忽略指纹强制重建索引")
     parser.add_argument("--demo", action="store_true", help="使用随包的合成演示库")
-    parser.add_argument("--lightweight", action="store_true",
+    backend = parser.add_mutually_exclusive_group()
+    backend.add_argument("--compatible", action="store_true",
+                         help="CLI 使用 BM25 与显式配置的兼容模型服务，问题和证据会发送至该服务")
+    backend.add_argument("--lightweight", action="store_true",
                         help="CLI 只读运行，使用规则和原文，无需下载模型或建立索引")
     parser.add_argument("--source", type=Path, help="新闻库 SQLite 路径")
     parser.add_argument("--index", type=Path, help="索引 SQLite 路径")
@@ -53,13 +56,18 @@ def resolve_paths(args: argparse.Namespace) -> tuple[Path, Path]:
 
 
 def run_cli(question: str | None, *, force: bool, index_only: bool,
-            source: Path, index: Path, demo: bool, lightweight: bool = False) -> None:
+            source: Path, index: Path, demo: bool, lightweight: bool = False,
+            compatible: bool = False) -> None:
     from .finance_rag import FinanceRag, format_answer
     from .generator import LocalModelError
 
-    if lightweight:
+    if lightweight or compatible:
         from .snapshot import SnapshotRag
-        rag = SnapshotRag(source=source, demo=demo)
+        from .compatible import ChatEndpoint
+        endpoint = ChatEndpoint.configured() if compatible else None
+        if endpoint and endpoint.remote:
+            print("已启用外部模型，开放问题与召回原文会发送至配置的 HTTPS 服务。", file=sys.stderr)
+        rag = SnapshotRag(source=source, demo=demo, completion=endpoint)
     else:
         rag = FinanceRag(source=source, index=index, demo=demo)
     result = None
@@ -69,7 +77,7 @@ def run_cli(question: str | None, *, force: bool, index_only: bool,
     else:
         stats = rag.refresh(force=force)
     if stats:
-        detail = "只读模式" if lightweight else f"{stats['chunks']} 个索引分块"
+        detail = "只读模式" if lightweight or compatible else f"{stats['chunks']} 个索引分块"
         print(f"新闻库：{stats['articles']} 条原始记录，{detail}，"
               f"最新同步日 {stats['dates'][-1]}（UTC+8）。")
         if demo:
@@ -122,8 +130,9 @@ def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
 
-    if args.lightweight and (args.cli is None or args.ingest or args.index or args.index_only or args.reindex):
-        parser.error("--lightweight 请配合 --cli 使用，不能同时指定索引或同步选项。")
+    read_only = args.lightweight or args.compatible
+    if read_only and (args.cli is None or args.ingest or args.index or args.index_only or args.reindex):
+        parser.error("--lightweight 或 --compatible 请配合 --cli 使用，不能同时指定索引或同步选项。")
     if args.ingest:
         return run_ingest(args)
 
@@ -133,14 +142,16 @@ def main(argv: list[str] | None = None) -> int:
         from .generator import LocalModelError
 
         try:
-            if args.lightweight and args.demo:
+            if read_only and args.demo:
                 from .snapshot import temporary_demo
                 with temporary_demo() as temporary:
                     run_cli(args.cli or None, force=False, index_only=False,
-                            source=temporary, index=index, demo=True, lightweight=True)
+                            source=temporary, index=index, demo=True, lightweight=args.lightweight,
+                            compatible=args.compatible)
             else:
                 run_cli(args.cli or None, force=args.reindex, index_only=args.index_only,
-                        source=source, index=index, demo=args.demo, lightweight=args.lightweight)
+                        source=source, index=index, demo=args.demo, lightweight=args.lightweight,
+                        compatible=args.compatible)
         except (EmptyCorpusError, LocalModelError) as exc:
             print(str(exc), file=sys.stderr)
             return 1

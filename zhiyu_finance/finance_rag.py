@@ -180,10 +180,11 @@ def release_difference(actual: str, reference: str, label: str) -> str | None:
 
 class FinanceRag:
     def __init__(self, source: Path = SOURCE_DB, index: Path | None = None, *, demo: bool = False,
-                 retrieval_mode: str = RETRIEVAL_MODE):
+                 retrieval_mode: str = RETRIEVAL_MODE, completion: Callable[..., str] | None = None):
         if retrieval_mode not in ("legacy", "bm25_rrf"):
             raise ValueError("ZHIYU_RETRIEVAL_MODE 仅支持 legacy 或 bm25_rrf。")
         self.retrieval_mode = retrieval_mode
+        self.completion = completion
         self.source = source
         self.demo = demo
         self.index = index if index is not None else INDEX_DB
@@ -705,6 +706,8 @@ class FinanceRag:
                 return refusal(f"本地材料中没有与{'、'.join(absent)}对应的证据。")
         from .generator import generate_local
 
+        generate = self.completion or generate_local
+
         evidence = "\n".join(
             f"[{i}] {row['published_at']} {row['title']} {item_label(row)}\n{row['text']}"
             for i, row in enumerate(sources, 1)
@@ -728,7 +731,7 @@ class FinanceRag:
 问题：{question}
 答："""
         try:
-            raw = generate_local(prompt, max_new_tokens=280)
+            raw = generate(prompt, max_new_tokens=280)
         except PromptTooLong as exc:
             return refusal(str(exc))
         requested_units = set(ASKED_UNIT_RE.findall(normalize_unicode('NFKC', query)))
@@ -787,7 +790,7 @@ class FinanceRag:
 引用证据：
 {cited_evidence}"""
         try:
-            verdict = generate_local(review, max_new_tokens=12)
+            verdict = generate(review, max_new_tokens=12)
         except PromptTooLong as exc:
             return refusal(str(exc))
         if verdict.strip().upper().rstrip(".。") != "PASS":

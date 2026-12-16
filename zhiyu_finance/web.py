@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from .compatible import ChatEndpoint
 from .config import SOURCE_DB
 from .cpi_review import CpiRelease
 from .finance_rag import EmptyCorpusError, FinanceRag, MAX_QUESTION_CHARS
@@ -88,12 +89,17 @@ class Service:
     def __init__(self, mode: str, path: Path):
         self.mode = mode
         self.lock = Lock()  # Protect mutable coverage, encoder and generation state.
-        self.rag = FinanceRag(path) if mode == "local" else SnapshotRag(path, demo=mode == "demo")
+        self.endpoint = ChatEndpoint.configured() if mode == "compatible" else None
+        if mode == "local":
+            self.rag = FinanceRag(path)
+        else:
+            self.rag = SnapshotRag(path, demo=mode == "demo", completion=self.endpoint)
 
     def status(self):
         with self.lock:
-            stats = self.rag.refresh()
-            return {"mode": self.mode, "synthetic": self.rag.demo, "articles": stats["articles"],
+            stats = SnapshotRag(self.rag.source).refresh()
+            return {"mode": self.mode, "remote_model": bool(self.endpoint and self.endpoint.remote),
+                    "synthetic": self.rag.demo, "articles": stats["articles"],
                     "dates": stats["dates"], "timezone": "UTC+8", "max_question_chars": MAX_QUESTION_CHARS}
 
     def ask(self, question: str) -> Answer:
@@ -124,8 +130,8 @@ def event(kind: str, data: dict) -> str:
 
 def create_app(mode: str | None = None, source: Path | None = None) -> FastAPI:
     mode = mode or os.environ.get("ZHIYU_WEB_MODE", "demo")
-    if mode not in {"demo", "snapshot", "local"}:
-        raise ValueError("ZHIYU_WEB_MODE 仅支持 demo、snapshot、local")
+    if mode not in {"demo", "snapshot", "local", "compatible"}:
+        raise ValueError("ZHIYU_WEB_MODE 仅支持 demo、snapshot、local、compatible")
 
     @asynccontextmanager
     async def lifespan(app):
