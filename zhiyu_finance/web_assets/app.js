@@ -1,3 +1,4 @@
+import { evaluation } from "./evaluation.js";
 import { $, el, icon, button, detail, toast } from "./ui.js";
 import { answerView, emptyView } from "./answer.js";
 
@@ -172,6 +173,10 @@ $('[data-page="chat"]').onclick = () => {
   else fresh();
 };
 $('[data-page="data"]').onclick = overview;
+$('[data-page="evaluation"]').onclick = () => {
+  selectPage("evaluation");
+  evaluation();
+};
 $('[data-page="review"]').onclick = () => {
   if (status?.synthetic) return ask(replay);
   fresh();
