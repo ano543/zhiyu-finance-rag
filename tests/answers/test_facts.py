@@ -93,3 +93,42 @@ class FactTests(unittest.TestCase):
             result = FinanceRag.answer_open(self.rag, "复述原文", "复述原文", [], "", None)
         self.assertEqual(result["route"], "refusal")
         self.assertEqual(model.call_count, 1)
+
+    def test_inventory_product_direction_period_and_level(self):
+        day = "2028-06-07"
+        row = dict(id="stock-a", market_date=day, published_at=day + "T09:00:00+08:00",
+                   text="美国本周汽油库存下降 73 万桶。美国上周馏分油库存增加 25 万桶。")
+        self.assertEqual(match_facts("美国本周汽油库存减少了多少万桶", [row], [])["facts"][0]["value"], "73")
+        for question in ["美国本周馏分油库存减少多少万桶", "美国上周汽油库存减少了多少万桶",
+                         "美国本周汽油库存降至多少万桶", "美国上周馏分油库存减少多少万桶"]:
+            with self.subTest(question=question):
+                self.assertEqual(match_facts(question, [row], [])["route"], "refusal")
+        self.assertFalse(supported_claims("美国上周馏分油库存减少 73 万桶。", [row]))
+        self.assertFalse(supported_claims("美国本周汽油库存增加 73 万桶。", [row]))
+        self.assertTrue(supported_claims("美国本周汽油库存下降 73 万桶。", [row]))
+
+    def test_bond_tenors_and_fx_on_the_same_day(self):
+        rows = [dict(id="b1", market_date="2028-01-06",
+                     text="美国两年期国债收益率收报 3.45%。美国十年期国债收益率收报 3.94%。"),
+                dict(id="fx", market_date="2028-01-06",
+                     text="在岸人民币兑美元收于 7.004 元。离岸人民币兑美元收于 7.107 元。")]
+        pairs = [("2年期和10年期美国国债的收盘收益率分别是多少", ["3.45", "3.94"]),
+                 ("离岸人民币和在岸人民币兑美元各自收在哪里", ["7.107", "7.004"])]
+        for query, values in pairs:
+            result = match_facts(query, rows, [])
+            self.assertEqual([f["value"] for f in result["facts"]], values)
+            self.assertEqual(len(result["sources"]), 1)
+
+    def test_traditional_question_keeps_session_and_currency(self):
+        row = dict(id="hk", market_date="2029-01-19",
+                   text="恒生指数午间收报 24000 点。恒生指数全日收报 23920 点。")
+        self.assertEqual(match_facts("恆指全日收市報幾多點", [row], [])["facts"][0]["value"], "23920")
+        self.assertEqual(match_facts("恒指午间点位是多少", [row], [])["facts"][0]["value"], "24000")
+        self.assertEqual(match_facts("恆指全日收市報幾多元", [row], [])["route"], "refusal")
+
+    def test_specific_output_scope_is_not_company_total(self):
+        row = dict(id="m1", market_date="2028-11-12", text="青海矿业上月铜产量为 680 吨。")
+        result = match_facts("青海矿业上月铜产量多少吨", [row], [])
+        self.assertEqual(result["facts"][0]["scope"], "铜")
+        self.assertEqual(match_facts("青海矿业上月黄金产量多少吨", [row], [])["route"], "refusal")
+        self.assertEqual(match_facts("青海矿业上月产量多少吨", [row], [])["route"], "refusal")

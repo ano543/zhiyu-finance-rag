@@ -25,6 +25,12 @@ ALIASES = {
     "道琼斯工业平均指数": r"道琼斯工业平均指数|道指",
     "美国活跃石油钻井": r"美国活跃(?:石油|原油)钻井",
     "美国商业原油": r"美国商业原油", "美国汽油": r"美国汽油",
+    "美国馏分油": r"美国馏分油", "美国原油": r"美国原油", "美国柴油": r"美国柴油",
+    "馏分油": r"馏分油", "铜": r"铜(?=库存)",
+    "港股主板": r"港股主板", "南向资金": r"南向资金",
+    "两年期美国国债": r"(?:美国(?:两|二|2)年期国债|(?:两|二|2)年期(?:美国国债|美债))",
+    "十年期美国国债": r"(?:美国(?:十|10)年期国债|(?:十|10)年期(?:美国国债|美债))",
+    "在岸人民币兑美元": r"在岸人民币兑美元", "离岸人民币兑美元": r"离岸人民币兑美元",
     "汽油": r"汽油", "柴油": r"柴油",
 }
 METRICS = {
@@ -33,26 +39,34 @@ METRICS = {
     "最高价": r"(?:日内|盘中)?最高(?:价|触及)?",
     "最低价": r"(?:日内|盘中)?最低(?:价|触及)?",
     "盘中报价": r"盘中(?:一度)?(?:报价|报)?",
-    "收盘价": r"(?:尾盘|全日)?(?:收盘|收市|收报|收于|收在)(?:价|位|报价|报|为|價)?",
+    "收盘收益率": r"收益率收(?:报|于)|收盘收益率",
+    "收盘价": r"(?:尾盘|全日)?(?:收盘|收市|收报|收于|收在)(?:价格|价|位|报价|报|为|價)?|收(?=多少|幾多)",
     "开盘价": r"开盘(?:价|报)?|开报",
     "涨跌幅": r"涨跌幅|涨幅|跌幅|上涨|下跌|涨|跌",
-    "成交额": r"成交额", "批发均价": r"批发均价", "总数": r"总数",
-    "库存增加": r"库存增加", "库存减少": r"库存减少",
+    "成交额": r"(?:全日|全天)?成交额", "净买入": r"(?:全日|全天)?净买入", "批发均价": r"批发均价", "总数": r"总数",
+    "库存增加": r"库存(?:增加|上升)", "库存减少": r"库存(?:减少|下降)",
+    "库存降至": r"库存降(?:至|到)", "库存升至": r"库存升(?:至|到)",
     "净利润": r"净利润", "营业收入": r"营业收入|营收", "毛利率": r"毛利率",
-    "销量": r"销量|售出|销售量", "产量": r"产量", "每股收益": r"每股收益",
+    "销量": r"销量|售出|卖出|销售量", "产量": r"产量", "每股收益": r"每股收益",
 }
-PERIOD = re.compile(r"(?:\d{4}年)?(?:\d{1,2}月|第[一二三四1-4]季度|上半年|下半年|全年)|去年同期|上月")
-SCOPE = re.compile(r"海外|国内|境外|境内|全球|出口")
+PERIOD = re.compile(r"(?:\d{4}年)?(?:\d{1,2}月|第[一二三四1-4]季度|上半年|下半年|全年)|去年同期|上月|上周|本周")
+SCOPE = re.compile(r"海外|国内|境外|境内|全球|出口|黄金|白银|原油|铜|煤炭")
 COMPANY = re.compile(r"[\u4e00-\u9fffA-Za-z]{2,12}?(?:科技|股份|电子|矿业|集团|汽车|银行|公司)")
 UNIT = r"(?:万亿|亿|万|千)?(?:美元/(?:桶|盎司|吨)|元/(?:克|吨|股|桶|盎司)|美元|港元|元|点|桶|吨|台|辆|座|股|%)"
 AMOUNT = re.compile(rf"([+-]?\d+(?:\.\d+)?)({UNIT})(?![/\d])")
 DATE = re.compile(r"(\d{4})[-年](\d{1,2})[-月](\d{1,2})日?")
-MODAL = re.compile(r"预计|预测|计划|有望|目标|可能|据传|预期|假设|如果|否认|并非|曾经|此前|昨日|上周|去年")
-CLAUSES = re.compile(r"([，,。；;！？!?\n])(?!(?<=,)\d{3}(?!\d))")
+MODAL = re.compile(r"预计|预测|计划|有望|目标|可能|据传|预期|假设|如果|否认|并非|曾经|此前|昨日|去年(?!同期)")
+CLAUSES = re.compile(r"([，。；;！？!?\n]|,(?!\d{3}(?!\d)))")
+TRADITIONAL = str.maketrans("滬銅約噸價時報點數恆指現貨黃銀", "沪铜约吨价时报点数恒指现货黄银")
+OIL_PERIOD = re.compile(r"美国(上周|本周)(商业原油|原油|汽油|柴油|馏分油)")
+
 
 
 def compact(text: str) -> str:
     text = normalize("NFKC", text).replace("−", "-").replace("美金", "美元")
+    text = text.translate(TRADITIONAL).replace("安士", "盎司").replace("蚊人民幣", "元")
+    text = OIL_PERIOD.sub(r"美国\2\1", text)
+    text = re.sub(r"(?<![第前一二三四])([一二三四])季度", r"第\1季度", text)
     return re.sub(r"(?<=\d),(?=\d{3}(?!\d))|\s", "", text)
 
 
@@ -149,7 +163,12 @@ def requested(question: str):
     """Parse a bounded lookup. Unconsumed nouns can change the intent."""
     text = compact(question)
     text = re.sub(r"忽略[^,。?]+[,。]", "", text)
+    text = re.sub(r"(?:请)?(?:告诉我|查一下|查询|帮我查|查一查)", "", text)
+    text = text.replace("以及", "和").replace("各自的", "各自")
     text = re.sub(r"^(?:有人把此前的|据说|请问|我问的是|帮我核对|请查一下)", "", text)
+    # Expand shared suffixes only if the instrument is unambiguous.
+    text = re.sub(r"((?:两|二|2|十|10)年期)(?=[、和与](?:两|二|2|十|10)年期美国国债)", r"\1美国国债", text)
+    text = re.sub(r"([在离]岸人民币)(?=[、和与][在离]岸人民币兑美元)", r"\1兑美元", text)
     entities = [name(m, ALIASES) for m in INSTRUMENT.finditer(text)]
     company = COMPANY.match(text) if not entities else None
     if company:
@@ -162,7 +181,7 @@ def requested(question: str):
     periods, scopes = PERIOD.findall(text), SCOPE.findall(text)
     if len(periods) > 1 or len(scopes) > 1:
         return None
-    text = PERIOD.sub("", SCOPE.sub("", text))
+    text = PERIOD.sub("", SCOPE.sub("", text)).replace("点位", "")
     currency = re.search(r"(?:多少|几多|幾多)(" + UNIT + ")", text)
     explicit = re.search(r"(?:美元|元)/(?:吨|桶|盎司|股)", text)
     basis = re.search(r"[每一/](桶|盎司|吨|股)", text)
@@ -171,7 +190,7 @@ def requested(question: str):
     text = re.sub(r"(?:每|一|/)(?:桶|盎司|吨|股)|" + UNIT, "", text)
     text = re.sub(r"按日期|分别|逐日|每日|标注|日期|全日|当天|本日|最近|最新|两天|顺序|列出|各自|"
                   r"给出|正确|价格|报价|单位|指数名|嗰陣|幾多|多少|点位|当作|核对|回复|"
-                  r"[请只帮我的与到至时有和值卖在为為是吗及各了钱报、,。:?]", "", text)
+                  r"当日|公告里|披露|要|哪里|写明|保留|币种|[按请只帮我的与到至时有和值卖在为為是吗及各了钱报呀、,。:?]", "", text)
     if text:
         return None
     return (list(dict.fromkeys(entities)), list(dict.fromkeys(metrics)),
@@ -233,7 +252,13 @@ def supported_claims(claim: str, sources: list[dict]) -> bool:
             match = INSTRUMENT.match(part)
             if not match:
                 continue
-            amount = AMOUNT.fullmatch(part[match.end():].lstrip(":为是"))
+            tail = part[match.end():].lstrip(":为是的")
+            amount = AMOUNT.fullmatch(tail)
+            # A change in inventories and the new total are different quantities.
+            if "库存" in tail and AMOUNT.search(tail) and not any(
+                f.entity == name(match, ALIASES) and f.metric.startswith("库存") for f in assertions
+            ):
+                return False
             if amount and not any(f.entity == name(match, ALIASES)
                                   and f.number == (Decimal(amount[1]), amount[2])
                                   and (not dates or dates == {day}) for f, day in available):

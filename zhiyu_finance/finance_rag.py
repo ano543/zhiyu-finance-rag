@@ -387,6 +387,8 @@ class FinanceRag:
             """, days).fetchall()
 
     def match_release(self, question: str, rows: list[sqlite3.Row]) -> dict | None:
+        # An explicit correction request is not a second independent question.
+        question = re.sub(r"[?？]请(?:核实|核对|更正|采用修正后前值)[。.]?$", "？", question)
         compare_expected = bool(EXPECTED_DIFF_RE.search(question))
         compare_prior = bool(PRIOR_DIFF_RE.search(question))
         if (not re.search(r"多少|什么数|实际值|前值|预期|公布值|公布的数据", question)
