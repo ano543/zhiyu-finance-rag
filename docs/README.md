@@ -35,7 +35,7 @@ zhiyu-web
 - 在「评测中心」查看 [96 题回归结果](../tests/finance_zh/README.md)。选中「基线错、本版对」，搜索 F024，展开美油和布油被混淆的原始案例。
 - 在「数据概览」选择新闻发布日期，或新建问答输入「布伦特原油日内最低价是多少？」查看拒答。
 
-[运行模式与 FastAPI](web.md) · [结构化事实核验](fact-verification.md) · [软件包发布](releasing.md)
+[运行模式与 FastAPI](web.md) · [导入个人 CSV 或 JSONL](import.md) · [结构化事实核验](fact-verification.md) · [软件包发布](releasing.md)
 
 ### 桌面问答动图
 

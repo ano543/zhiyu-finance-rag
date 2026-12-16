@@ -303,6 +303,9 @@ class FinanceRag:
         for day, recorded_at, flash_stop, news_stop in sync:
             if day not in days:
                 continue
+            if "manual_import" in (flash_stop, news_stop):
+                notes[day] = f"{day} 来自个人导入，仅代表文件覆盖的记录。"
+                continue
             missing = []
             try:
                 synced_at = datetime.fromisoformat(recorded_at)
@@ -696,7 +699,7 @@ class FinanceRag:
         lookups = members or find_lookups(query)
         sources = self.retrieve_spellings(query, rows, lookups)
         if not sources:
-            return refusal("本地没有检索到足以回答的金十快讯或资讯。")
+            return refusal("本地没有检索到足以回答的快讯或资讯。")
         if not supported_macro(query, sources):
             return refusal("检索到的原文无法核实所问的宏观指标、地区与统计期。")
         if on_retrieved:

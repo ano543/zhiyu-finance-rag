@@ -19,6 +19,7 @@ Demo = "https://www.zhihu.com/project/detail/30901"
 Issues = "https://github.com/linma922-ganla/zhiyu-finance-rag/issues"
 
 [project.scripts]
+zhiyu-import = "zhiyu_finance.import_news:main"
 zhiyu-web = "zhiyu_finance.web:main"
 zhiyu-finance = "zhiyu_finance.__main__:main"
 zhiyu-build-demo = "zhiyu_finance.demo.build_demo_db:main"
