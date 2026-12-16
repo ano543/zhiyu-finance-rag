@@ -79,3 +79,14 @@ python -m tests.finance_zh.score tests/finance_zh/artifacts/legacy.jsonl --html 
 - **P95**。按 `FinanceRag.answer` 墙钟耗时升序取第 ⌈0.95 × 题数⌉ 项，含规则直答和首次生成模型加载，排除建库、索引刷新、独立检索和离线评分。
 
 判分采用有限的别名、单位和句式规则。省略主体的简答可能数值正确而严格判错，引用按整题集合核对，无法确认每句与每条证据的对应关系。同题问法比较请看 `多语言/<语言代码>` 子组，每种仅 4 题。合成题结果仅供回归和定位问题。
+
+## 无模型对照组
+
+在仓库根目录安装核心依赖，使用新的输出路径运行。脚本以独占模式创建文件，避免覆盖历史预测。
+
+```sh
+python -m tests.finance_zh.run --mode snapshot --out snapshot.jsonl
+python -m tests.finance_zh.score snapshot.jsonl
+```
+
+`snapshot` 使用只读问答管线。结构化查询、公告、编号事件与宏观指标等可走规则，开放问题保守拒答。检索指标在同一批原文上单独运行分词、词形匹配和 BM25 探针，不能将探针的召回率当作回答正确率。`legacy` 和 `bm25_rrf` 仍需要本地模型。开发中已查看测试分区的错误样本，将这套题作为回归集报告，不作为未知数据上的泛化估计。

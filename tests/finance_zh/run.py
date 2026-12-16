@@ -53,7 +53,7 @@ def main():
     from zhiyu_finance.finance_rag import FinanceRag
 
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--mode", choices=("legacy", "bm25_rrf"), default="legacy")
+    parser.add_argument("--mode", choices=("legacy", "bm25_rrf", "snapshot"), default="legacy")
     parser.add_argument("--split", choices=("dev", "test", "all"), default="all")
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
@@ -63,7 +63,11 @@ def main():
     with TemporaryDirectory() as tmp:
         db = Path(tmp) / "news.sqlite3"
         build(ANCHOR, db, NEWS)
-        rag = FinanceRag(db, Path(tmp) / "index.sqlite3", demo=True, retrieval_mode=args.mode)
+        if args.mode == "snapshot":
+            from zhiyu_finance.snapshot import SnapshotRag
+            rag = SnapshotRag(db, demo=True)
+        else:
+            rag = FinanceRag(db, Path(tmp) / "index.sqlite3", demo=True, retrieval_mode=args.mode)
         rag.refresh()
         with args.out.open("x", encoding="utf-8") as stream:
             for q in selected:

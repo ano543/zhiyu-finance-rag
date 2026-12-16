@@ -140,7 +140,7 @@ def extract(text: str) -> list[Fact]:
         facts.append(Fact(entity, label, period[0] if period else "", scope[0] if scope else "",
                           value, unit, original.strip()))
         # Never carry an entity across a sentence boundary or an unrelated clause.
-        if instrument and label == "收盘价":
+        if (instrument and label == "收盘价") or (inherited == entity and label == "涨跌幅"):
             previous = entity
     return facts
 
@@ -198,7 +198,7 @@ def match_facts(question: str, articles: list[dict], days: list[str]) -> dict | 
     for day in days:
         for entity in entities:
             for metric in metrics:
-                key = f"{day} {entity}{period}{scope}{metric}".strip()
+                key = f"{day}，{entity}{period}{scope}{metric}".lstrip("，")
                 matches = [(f, r) for f, r in candidates if r["market_date"] == day
                            and f.entity == entity and f.metric == metric]
                 if not matches:
@@ -214,7 +214,7 @@ def match_facts(question: str, articles: list[dict], days: list[str]) -> dict | 
                     fields = {k: row[k] for k in ("feed", "text", "title", "published_at", "source_url") if k in row}
                     sources[source_id] = {**fields, "source_id": source_id, "ref": len(sources) + 1, "part": 0}
                 ref = sources[source_id]["ref"]
-                lines.append(f"{day} {entity}{fact.period}{scope}{metric} {fact.value} {fact.unit} [{ref}]")
+                lines.append(f"{day}，{entity}{fact.period}{scope}{metric} {fact.value} {fact.unit} [{ref}]")
                 facts.append({**asdict(fact), "date": day, "source_id": source_id, "ref": ref})
     return {"route": "verified_facts", "answer": "\n".join(lines),
             "sources": list(sources.values()), "facts": facts}

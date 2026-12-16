@@ -243,35 +243,12 @@ class FinanceRag:
             """)
             db.execute("BEGIN IMMEDIATE")
             source.execute("BEGIN")
-            tables = {name for (name,) in source.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-            if not {"sync_days", "articles"} <= tables:
-                raise EmptyCorpusError("金十本地库还没有同步完成的日期，请先同步新闻。")
-            sync = [list(row) for row in source.execute(
-                "SELECT market_date, recorded_at, flash_stop, news_stop FROM sync_days ORDER BY market_date"
-            )]
-            day_counts = dict(source.execute("SELECT market_date, count(*) FROM articles GROUP BY market_date"))
-            days = []
-            for (day,) in source.execute("""
-                SELECT s.market_date FROM sync_days s
-                WHERE EXISTS (
-                    SELECT 1 FROM articles a WHERE a.market_date=s.market_date
-                    AND (trim(a.title) <> '' OR trim(a.text) <> '')
-                ) ORDER BY s.market_date
-            """):
-                try:
-                    if date.fromisoformat(day).isoformat() == day:
-                        days.append(day)
-                except ValueError:
-                    continue
-            if not days:
-                raise EmptyCorpusError("金十本地库还没有可检索的已同步新闻，请先同步或改用演示库。")
-            partial_days = self.coverage_notes(source, sync, days)
+            tables, sync, days, partial_days, n = self.read_coverage(source)
             revision = None
             if "corpus_revision" in tables:
                 record = source.execute("SELECT revision FROM corpus_revision WHERE id=1").fetchone()
                 if record:
                     revision = record[0]
-            n = sum(day_counts.values())
             version = INDEX_VERSION
             signature = [version, str(self.source.resolve()), n, [row[:2] for row in sync]]
             if revision is not None:
@@ -287,6 +264,32 @@ class FinanceRag:
         self.days, self.partial_days = days, partial_days
         self.stats = {"articles": n, "chunks": count, "updated_articles": changed, "dates": days}
         return self.stats
+
+    def read_coverage(self, source: sqlite3.Connection):
+        tables = {name for (name,) in source.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        if not {"sync_days", "articles"} <= tables:
+            raise EmptyCorpusError("金十本地库还没有同步完成的日期，请先同步新闻。")
+        sync = [list(row) for row in source.execute(
+            "SELECT market_date, recorded_at, flash_stop, news_stop FROM sync_days ORDER BY market_date"
+        )]
+        day_counts = dict(source.execute("SELECT market_date, count(*) FROM articles GROUP BY market_date"))
+        days = []
+        for (day,) in source.execute("""
+            SELECT s.market_date FROM sync_days s
+            WHERE EXISTS (
+                SELECT 1 FROM articles a WHERE a.market_date=s.market_date
+                AND (trim(a.title) <> '' OR trim(a.text) <> '')
+            ) ORDER BY s.market_date
+        """):
+            try:
+                if date.fromisoformat(day).isoformat() == day:
+                    days.append(day)
+            except ValueError:
+                continue
+        if not days:
+            raise EmptyCorpusError("金十本地库还没有可检索的已同步新闻，请先同步或改用演示库。")
+        partial_days = self.coverage_notes(source, sync, days)
+        return tables, sync, days, partial_days, sum(day_counts.values())
 
     def coverage_notes(self, db: sqlite3.Connection, sync: list[list[str]], days: list[str]) -> dict[str, str]:
         notes = {}
@@ -637,7 +640,7 @@ class FinanceRag:
             return refusal(f"所问日期没有已同步的新闻。最近同步日期为 {self.days[-1]}（UTC+8）。")
         if gap and wanted:
             return refusal(gap)
-        rows = self.scoped_chunks(scope)
+        rows, articles = self.scoped_material(scope)
         prefix = f"新闻发布时间范围：{scope[0]} 至 {scope[-1]}（UTC+8，共 {len(scope)} 个已同步日）。"
         if gap:
             prefix += " " + gap
@@ -660,7 +663,8 @@ class FinanceRag:
             return subject_answer
         if EXHAUSTIVE_RE.search(query):
             return refusal("当前快讯检索无法确认提问所需的全部条目。")
-        articles = self.articles_in_scope(scope)
+        if articles is None:
+            articles = self.articles_in_scope(scope)
         if verified := match_facts(query, articles, scope if wanted else []):
             if verified["sources"]:
                 verified["answer"] = prefix + "\n" + verified["answer"]
@@ -669,6 +673,10 @@ class FinanceRag:
             brief["answer"] = prefix + "\n" + brief["answer"]
             return brief
         return self.answer_open(question, query, rows, prefix, on_retrieved)
+
+    def scoped_material(self, scope: list[str]):
+        # Delay reading whole articles until indexed release and report routes miss.
+        return self.scoped_chunks(scope), None
 
     def articles_in_scope(self, scope: list[str]) -> list[dict]:
         with closing(sqlite3.connect(self.source.resolve().as_uri() + "?mode=ro", uri=True)) as db:
