@@ -5,7 +5,7 @@ import tempfile
 import threading
 import unittest
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing, redirect_stderr, redirect_stdout
+from contextlib import closing, redirect_stderr
 from datetime import date, datetime, timezone
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
@@ -22,9 +22,7 @@ STOPS = {"flash": "server_end", "news": "server_end"}
 
 
 def new_chat_app():
-    # The desktop module redirects console streams to its app log when imported.
-    with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
-        from zhiyu_finance.app import ChatApp
+    from zhiyu_finance.app import ChatApp
 
     return ChatApp.__new__(ChatApp)
 
@@ -222,3 +220,26 @@ class Jin10FailureTests(unittest.TestCase):
                     ingest.normalize({"time": stamp}, "flash")
         with self.assertRaisesRegex(ingest.SyncError, "有效日期范围"):
             ingest.sync(Path("unused.sqlite3"), days=10**12)
+
+class DesktopStreamTests(unittest.TestCase):
+    def test_gui_owns_log_only_while_running(self):
+        original = sys.stdout, sys.stderr
+        from zhiyu_finance import app
+
+        self.assertEqual((sys.stdout, sys.stderr), original)
+        with (tempfile.TemporaryDirectory() as tmp, patch.object(app, "ROOT", Path(tmp)),
+              patch.object(app, "ChatApp") as mock, patch.dict("os.environ")):
+            streams = []
+
+            def simulate_gui():
+                streams.append(sys.stderr)
+                self.assertIs(sys.stderr, sys.stdout)
+                print("后台日志")
+                raise RuntimeError("test shutdown")
+
+            mock.return_value.run.side_effect = simulate_gui
+            with self.assertRaisesRegex(RuntimeError, "test shutdown"):
+                app.run()
+            self.assertEqual((sys.stdout, sys.stderr), original)
+            self.assertTrue(streams[0].closed)
+            self.assertIn("后台日志", (Path(tmp) / "logs/app.log").read_text(encoding="utf-8"))

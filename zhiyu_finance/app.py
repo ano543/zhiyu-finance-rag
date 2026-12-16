@@ -22,6 +22,7 @@
 
 from __future__ import annotations
 
+from contextlib import redirect_stderr, redirect_stdout
 import os
 import queue
 import sys
@@ -31,36 +32,9 @@ import webbrowser
 
 from .config import ROOT
 
-# ======================================================================
-# 0. 先静音，再谈别的
-#    必须在 import 任何重家伙（torch / transformers）之前做完，
-#    否则 transformers 会在 import 阶段就把 tqdm 进度条挂到 stderr 上。
-# ======================================================================
-LOG_DIR = ROOT / "logs"
-os.makedirs(LOG_DIR, exist_ok=True)
-LOG_PATH = os.path.join(LOG_DIR, "app.log")
-
-os.environ.setdefault("ANONYMIZED_TELEMETRY", "False")
-os.environ["HF_HUB_DISABLE_PROGRESS_BARS"] = "1"
-os.environ["TQDM_DISABLE"] = "1"
-os.environ["TRANSFORMERS_VERBOSITY"] = "error"
-os.environ["TOKENIZERS_PARALLELISM"] = "false"
-
-# 全局持有这个文件对象，别让它被 GC 掉（sys.stdout 会变成悬空引用）
-_LOG_STREAM = open(LOG_PATH, "a", encoding="utf-8", buffering=1)
-
-
-def silence_background() -> None:
-    """把后台线程里的一切输出引到日志文件，界面上不露一个字符。"""
-    sys.stdout = _LOG_STREAM
-    sys.stderr = _LOG_STREAM
-
-
-silence_background()
-
-import tkinter as tk                      # noqa: E402
-from tkinter import font as tkfont        # noqa: E402
-from tkinter import ttk                   # noqa: E402
+import tkinter as tk
+from tkinter import font as tkfont
+from tkinter import ttk
 
 
 def _enable_hidpi() -> None:
@@ -938,8 +912,7 @@ class ChatApp:
     # ------------------------------------------------------------------
     def _log(self, text: str) -> None:
         try:
-            _LOG_STREAM.write(text if text.endswith("\n") else text + "\n")
-            _LOG_STREAM.flush()
+            print(text.rstrip("\n"), file=sys.stderr, flush=True)
         except Exception:
             pass
 
@@ -1032,10 +1005,20 @@ def _now() -> str:
 
 def run(force_reindex: bool = False, source=None, index=None, demo: bool = False) -> None:
     """启动界面。命令行入口调用此函数。"""
-    _enable_hidpi()
-    app = ChatApp(start_backend=True, force_reindex=force_reindex,
-                  source=source, index=index, demo=demo)
-    app.run()
+    # Set progress options before the background worker imports the model stack.
+    os.environ.setdefault("ANONYMIZED_TELEMETRY", "False")
+    os.environ["HF_HUB_DISABLE_PROGRESS_BARS"] = "1"
+    os.environ["TQDM_DISABLE"] = "1"
+    os.environ["TRANSFORMERS_VERBOSITY"] = "error"
+    os.environ["TOKENIZERS_PARALLELISM"] = "false"
+    logs = ROOT / "logs"
+    logs.mkdir(parents=True, exist_ok=True)
+    with ((logs / "app.log").open("a", encoding="utf-8", buffering=1) as stream,
+          redirect_stdout(stream), redirect_stderr(stream)):
+        _enable_hidpi()
+        app = ChatApp(start_backend=True, force_reindex=force_reindex,
+                      source=source, index=index, demo=demo)
+        app.run()
 
 
 if __name__ == "__main__":
