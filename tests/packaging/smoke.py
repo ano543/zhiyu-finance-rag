@@ -23,6 +23,7 @@ def cli(name, *args):
 
 def main():
     assert config.PACKAGED
+    assert json.loads(cli("zhiyu-doctor", "--mode", "demo", "--json"))["ok"]
     assert not config.ROOT.is_relative_to(config.PACKAGE_DIR.parent)
     assert config.DEMO_DB.is_relative_to(config.ROOT)
     assert json.loads(config.GLOSSARY_PATH.read_text(encoding="utf-8"))

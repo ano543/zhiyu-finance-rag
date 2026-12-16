@@ -90,3 +90,14 @@ python -m zhiyu_finance --demo --compatible --cli "WTI 原油的快讯里提到�
 - 服务地址填写到版本前缀，程序追加 `/chat/completions`。可按需设置 `ZHIYU_CHAT_API_KEY`，请勿在 URL 或仓库内写密钥。
 - 使用外部地址时，**问题、召回的新闻原文和候选回答会发送到所配置的服务**。需要 HTTPS 和 `ZHIYU_ALLOW_REMOTE_MODEL=1` 同时满足。请确认具有材料传输授权，并自行确认服务费用。客户端关闭环境代理和跳转，服务出错不转发响应正文。
 - 每次开放问答至多请求两次。先生成，再通过本地数字、单位、引用和可解析事实检查，最后请求审核。审核失败或输出被截断时不展示未经核对的草稿。
+
+## 环境自检
+
+安装后可用以下命令排查启动失败。源码目录下也可把 zhiyu-doctor 替换为 python -m zhiyu_finance.doctor 。
+
+    zhiyu-doctor --mode demo --web
+    zhiyu-doctor --mode snapshot --source personal.sqlite3 --json
+    zhiyu-doctor --mode local --web
+    zhiyu-doctor --mode compatible
+
+未指定模式时读取 ZHIYU_WEB_MODE，默认为 demo。通过时退出码为 0，有未通过的检查时为 1。演示模式实际执行一次双来源查询和事件复盘。其他模式只检查数据库可读性、依赖、文件和必要配置，不下载权重、不写索引、不调用远程端点，也不验证密钥、模型推理或硬件容量。

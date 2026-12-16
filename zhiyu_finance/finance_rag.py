@@ -217,6 +217,8 @@ class FinanceRag:
     def refresh(self, force: bool = False) -> dict:
         if not self.source.is_file():
             raise EmptyCorpusError("找不到金十本地库，请先完成新闻同步或准备演示库。")
+        if self.index.exists() and self.index.samefile(self.source):
+            raise EmptyCorpusError("新闻库和索引不能指向同一文件，请单独配置 ZHIYU_INDEX_DB。")
         self.index.parent.mkdir(parents=True, exist_ok=True)
         with (closing(sqlite3.connect(self.index, timeout=240)) as db, db,
               closing(sqlite3.connect(self.source.resolve().as_uri() + "?mode=ro", uri=True)) as source):

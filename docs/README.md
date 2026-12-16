@@ -27,6 +27,7 @@
 
 ```sh
 python -m pip install ".[web]"
+zhiyu-doctor --web
 zhiyu-web
 ```
 
