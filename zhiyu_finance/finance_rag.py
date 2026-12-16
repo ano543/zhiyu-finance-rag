@@ -17,7 +17,7 @@ from unicodedata import normalize as normalize_unicode
 
 import numpy as np
 
-from .config import EMBED_DIR, INDEX_DB, MARKET_TZ, RETRIEVAL_MODE, SOURCE_DB
+from .config import EMBED_DIR, INDEX_DB, MARKET_TZ, RERANK_MODE, RETRIEVAL_MODE, SOURCE_DB
 from .facts import match_facts, supported_claims
 from .finance_chunks import SENTENCE_END, event_chunks, news_heading, numbered_events
 from .finance_news import (NEWS_TOPIC, canonical_news_query, collection_lookups, match_news_brief,
@@ -181,9 +181,13 @@ def release_difference(actual: str, reference: str, label: str) -> str | None:
 
 class FinanceRag:
     def __init__(self, source: Path = SOURCE_DB, index: Path | None = None, *, demo: bool = False,
-                 retrieval_mode: str = RETRIEVAL_MODE, completion: Callable[..., str] | None = None):
+                 retrieval_mode: str = RETRIEVAL_MODE, rerank_mode: str = RERANK_MODE,
+                 completion: Callable[..., str] | None = None):
         if retrieval_mode not in ("legacy", "bm25_rrf"):
             raise ValueError("ZHIYU_RETRIEVAL_MODE 仅支持 legacy 或 bm25_rrf。")
+        if rerank_mode not in ("none", "fields"):
+            raise ValueError("ZHIYU_RERANK_MODE 仅支持 none 或 fields。")
+        self.rerank_mode = rerank_mode
         self.retrieval_mode = retrieval_mode
         self.completion = completion
         self.source = source
@@ -591,6 +595,13 @@ class FinanceRag:
 
     def retrieve_spellings(self, question: str, rows: list[sqlite3.Row],
                            lookups: list[Lookup]) -> list[dict]:
+        sources = self._candidates(question, rows, lookups)
+        if self.rerank_mode == "fields":
+            from .rerank import rerank
+            return rerank(question, sources)
+        return sources
+
+    def _candidates(self, question: str, rows: list[sqlite3.Row], lookups: list[Lookup]) -> list[dict]:
         if not lookups:
             return self.retrieve(question, rows)
         texts = [normalize_unicode("NFKC", row["title"] + "\n" + row["text"]) for row in rows]

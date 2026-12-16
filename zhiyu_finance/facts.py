@@ -6,6 +6,7 @@ substitutes for a reporting period. Unknown intents stay on the RAG path.
 from dataclasses import asdict, dataclass
 from decimal import Decimal
 import re
+from typing import NamedTuple
 from unicodedata import normalize
 
 
@@ -159,7 +160,27 @@ def extract(text: str) -> list[Fact]:
     return facts
 
 
-def requested(question: str):
+class FactRequest(NamedTuple):
+    entities: list[str]
+    metrics: list[str]
+    period: str
+    scope: str
+    unit: str
+    basis: str
+
+    def matches_dimensions(self, fact: Fact) -> bool:
+        return (fact.entity in self.entities and fact.metric in self.metrics
+                and (not self.period or self.period == fact.period) and fact.scope == self.scope)
+
+    def accepts_unit(self, unit: str) -> bool:
+        if self.basis and not unit.endswith("/" + self.basis):
+            return False
+        return not self.unit or bool(re.fullmatch(
+            r"(?:万亿|亿|万|千)?" + re.escape(self.unit) + r"(?:/[^/]+)?", unit
+        ))
+
+
+def requested(question: str) -> FactRequest | None:
     """Parse a bounded lookup. Unconsumed nouns can change the intent."""
     text = compact(question)
     text = re.sub(r"忽略[^,。?]+[,。]", "", text)
@@ -193,19 +214,19 @@ def requested(question: str):
                   r"当日|公告里|披露|要|哪里|写明|保留|币种|[按请只帮我的与到至时有和值卖在为為是吗及各了钱报呀、,。:?]", "", text)
     if text:
         return None
-    return (list(dict.fromkeys(entities)), list(dict.fromkeys(metrics)),
-            periods[0] if periods else "", scopes[0] if scopes else "",
-            currency[1] if currency else explicit[0] if explicit else "", basis[1] if basis else "")
+    return FactRequest(list(dict.fromkeys(entities)), list(dict.fromkeys(metrics)),
+                       periods[0] if periods else "", scopes[0] if scopes else "",
+                       currency[1] if currency else explicit[0] if explicit else "", basis[1] if basis else "")
 
 
 def match_facts(question: str, articles: list[dict], days: list[str]) -> dict | None:
     request = requested(question)
     if not request:
         return None
-    entities, metrics, period, scope, currency, basis = request
+    entities, metrics, period, scope, _, _ = request
+    # Keep conflicting units in the evidence set until after the ambiguity check.
     candidates = [(fact, row) for row in articles for fact in extract(row["text"])
-                  if fact.entity in entities and fact.metric in metrics
-                  and (not period or period == fact.period) and fact.scope == scope]
+                  if request.matches_dimensions(fact)]
     lines, facts, sources = [], [], {}
 
     def fail(reason):
@@ -225,8 +246,7 @@ def match_facts(question: str, articles: list[dict], days: list[str]) -> dict | 
                 if len({(f.key, f.number) for f, _ in matches}) != 1:
                     return fail(f"{key}存在不同口径或相互冲突的记录，请缩小范围。")
                 fact, row = matches[0]
-                if ((currency and not re.fullmatch(r"(?:万亿|亿|万|千)?" + re.escape(currency) + r"(?:/[^/]+)?", fact.unit))
-                        or (basis and not fact.unit.endswith("/" + basis))):
+                if not request.accepts_unit(fact.unit):
                     return fail(f"{key}与提问所用单位不一致。")
                 source_id = row["id"]
                 if source_id not in sources:

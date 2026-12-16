@@ -54,25 +54,28 @@ def main():
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mode", choices=("legacy", "bm25_rrf", "snapshot"), default="legacy")
+    parser.add_argument("--rerank", choices=("none", "fields"), default="none")
     parser.add_argument("--split", choices=("dev", "test", "all"), default="all")
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     selected = [q for q in cases() if args.split in ("all", q["split"])]
     version = fingerprint()
+    label = args.mode if args.rerank == "none" else f"{args.mode}+{args.rerank}"
     args.out.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory() as tmp:
         db = Path(tmp) / "news.sqlite3"
         build(ANCHOR, db, NEWS)
         if args.mode == "snapshot":
             from zhiyu_finance.snapshot import SnapshotRag
-            rag = SnapshotRag(db, demo=True)
+            rag = SnapshotRag(db, demo=True, rerank_mode=args.rerank)
         else:
-            rag = FinanceRag(db, Path(tmp) / "index.sqlite3", demo=True, retrieval_mode=args.mode)
+            rag = FinanceRag(db, Path(tmp) / "index.sqlite3", demo=True, retrieval_mode=args.mode,
+                             rerank_mode=args.rerank)
         rag.refresh()
         with args.out.open("x", encoding="utf-8") as stream:
             for q in selected:
                 result = predict(rag, q["question"])
-                row = dict(id=q["id"], mode=args.mode, dataset=version, **result)
+                row = dict(id=q["id"], mode=label, dataset=version, **result)
                 print(json.dumps(row, ensure_ascii=False), file=stream, flush=True)
                 print(q["id"], result["route"], round(result["seconds"], 2), flush=True)
 

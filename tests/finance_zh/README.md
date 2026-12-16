@@ -86,6 +86,28 @@ python -m tests.finance_zh.score tests/finance_zh/artifacts/legacy.jsonl --html 
 
 对照实验可将模式换成 `bm25_rrf` 并另取文件名。只跑一组时，两条命令都需加相同的 `--split dev` 或 `--split test`。运行器逐题写出回答、路由、实际引用、独立检索排序、耗时、模式和语料与题库的 SHA-256。评分器拒绝缺题、重复、跨分区、混合模式或题库版本不匹配的结果。
 
+## 字段重排对照
+
+`python -m tests.retrieval.compare_rerank` 只需核心依赖。它先校验已保存结果的题库指纹和完整性，再对 84 道可答题逐一重排原有前六个来源。重排器只接收去掉发布日期的问句与候选原文，标准来源只用于事后打分。每条合成快讯均为单个片段。本实验不能直接推广到多片段长文。
+
+| 固定候选的来源 | Recall@1 | MRR@6 | Recall@6 | 首个正确来源提前 / 退后 |
+| --- | ---: | ---: | ---: | ---: |
+| MiniLM 与词项覆盖 | 76.19% → 88.69% | 0.9071 → 0.9821 | 97.02% → 97.02% | 11 / 0 |
+| 只读 BM25 | 78.57% → 85.71% | 0.9206 → 0.9583 | 95.24% → 95.24% | 6 / 0 |
+
+[对照数据](results/rerank.json)包含首个命中位置发生变化的题号。每题前六名的候选集合保持不变，因而 Recall@6 不变。排序探针与问答分别运行，结构化直答可以绕过生成检索。
+
+2026-12-17 在本地重新运行两种模式后，逐题核对了 96 道题的检索顺序，均与离线回放一致。启用重排前后，各自的回答正文、引用和路由均未变化。本地 Qwen 仍通过 94/96，只读规则仍通过 89/96。不能从排名的变化推断问答准确率提高，因此默认关闭重排。
+
+要重跑完整问答，可执行以下命令。后两条需要本地模型。评测脚本默认关闭重排，显式指定 `--rerank fields` 后，输出的模式名包含 `+fields`，避免与基线混合计分。
+
+```sh
+python -m tests.finance_zh.run --mode snapshot --rerank fields --out snapshot-fields.jsonl
+python -m tests.finance_zh.score snapshot-fields.jsonl
+python -m tests.finance_zh.run --mode legacy --rerank fields --out legacy-fields.jsonl
+python -m tests.finance_zh.score legacy-fields.jsonl
+```
+
 ## 如何看分
 
 - **检索**。对 84 道可答题，按问句日期和项目词典独立调用检索，按快讯 ID 去重。即使规则直接给出答案，也执行此项探测。它不能说明生成器实际看到了哪些证据。Recall@1/3/6 逐题计算前 K 名覆盖的标准来源比例再取平均，MRR@6 取首个命中名次的倒数，nDCG@6 以标准来源为二元相关项，未命中记零。

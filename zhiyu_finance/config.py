@@ -11,6 +11,7 @@ environment variables (or a local ``config/.env`` file, which is git-ignored).
     ZHIYU_GEN_DIR      Qwen instruct model used for answer generation
     ZHIYU_GLOSSARY     financial glossary JSON
     ZHIYU_RETRIEVAL_MODE  open-ended evidence ranking (legacy or bm25_rrf)
+    ZHIYU_RERANK_MODE  optional field-based reordering (none or fields)
     ZHIYU_AUTO_SYNC_DAYS  days of news the GUI tops up automatically (0 disables)
 """
 
@@ -61,6 +62,7 @@ GLOSSARY_PATH = _path(os.getenv("ZHIYU_GLOSSARY"), glossary_dir / "维基金融�
 # while leaving the menu usable.
 AUTO_SYNC_DAYS = _count(os.getenv("ZHIYU_AUTO_SYNC_DAYS"), 7)
 WINDOW_DAYS = 7
+RERANK_MODE = os.getenv("ZHIYU_RERANK_MODE", "").strip().lower() or "none"
 RETRIEVAL_MODE = os.getenv("ZHIYU_RETRIEVAL_MODE", "").strip().lower() or "legacy"
 
 # Shipped demo corpus: synthetic snippets only, never the licensed feed.

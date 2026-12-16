@@ -1,0 +1,59 @@
+{
+  "verified": {
+    "eligible": 84,
+    "original": {
+      "recall@1": 0.761905,
+      "recall@3": 0.958333,
+      "recall@6": 0.970238,
+      "mrr": 0.907143,
+      "ndcg": 0.914717
+    },
+    "reranked": {
+      "recall@1": 0.886905,
+      "recall@3": 0.970238,
+      "recall@6": 0.970238,
+      "mrr": 0.982143,
+      "ndcg": 0.969885
+    },
+    "mrr_improved": [
+      "F008",
+      "F011",
+      "F019",
+      "F027",
+      "F035",
+      "F047",
+      "F048",
+      "F056",
+      "F057",
+      "F059",
+      "F100"
+    ],
+    "mrr_regressed": []
+  },
+  "snapshot": {
+    "eligible": 84,
+    "original": {
+      "recall@1": 0.785714,
+      "recall@3": 0.952381,
+      "recall@6": 0.952381,
+      "mrr": 0.920635,
+      "ndcg": 0.92276
+    },
+    "reranked": {
+      "recall@1": 0.857143,
+      "recall@3": 0.952381,
+      "recall@6": 0.952381,
+      "mrr": 0.958333,
+      "ndcg": 0.950681
+    },
+    "mrr_improved": [
+      "F008",
+      "F010",
+      "F035",
+      "F038",
+      "F039",
+      "F056"
+    ],
+    "mrr_regressed": []
+  }
+}

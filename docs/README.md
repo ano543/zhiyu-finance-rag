@@ -209,6 +209,12 @@ python -m tests.retrieval.compare
 python -m tests.retrieval.compare --local
 ```
 
+### 可选的字段重排
+
+在 `config/.env` 设置 `ZHIYU_RERANK_MODE=fields` 后重启。检索先按原策略选出候选，再把主体、指标、报告期、范围和所问单位都匹配的片段排在前面。宏观问题按地区、统计期、指标及同比或环比匹配。匹配程度相同的片段保留原顺序。默认值 `none` 可以复现原排序，无需重建索引。
+
+例如「美油收盘价是多少，为什么上涨？」会在候选中优先排列美油收盘记录。完整问题仍交给生成和审核流程，收盘价本身不能证明上涨原因。重排不增加证据，也不会解决未召回、数据冲突或口径不明的问题。详见[逐题排序对照](../tests/finance_zh/README.md#字段重排对照)。
+
 ## 快速开始
 
 在 Python 3.12 环境里运行以下两条命令，直接安装 GitHub 上的 v0.1.0 发行包并复盘一次 CPI 公布后的市场变化。包内自带合成快照，无需金十账号或模型权重。 [查看发行版](https://github.com/linma922-ganla/zhiyu-finance-rag/releases/tag/v0.1.0)
