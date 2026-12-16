@@ -10,6 +10,10 @@ The interface, example questions and financial glossary are in Chinese. The Engl
 
 *The desktop recording uses synthetic reports. All prices, dates and market moves in the examples below are fictional.*
 
+## Local browser workbench
+
+From a checkout on Python 3.12, run `python -m pip install ".[web]"` and then `zhiyu-web`. Open http://127.0.0.1:8000. The default synthetic database needs no credentials or model weights. Click a citation for its source text, inspect a CPI replay, or ask for a missing intraday low to see a refusal. The API schema is at `/openapi.json`. Keep the unauthenticated service on a trusted local machine.
+
 ## Try a CPI event replay
 
 How did spot gold, the US Dollar Index and Nasdaq futures move in the 30 minutes after a US inflation release? The repository includes a small replay with a release timestamp, minute bars and a news item. After installing the Python dependencies, you can run this example offline without a Jin10 account or model downloads.

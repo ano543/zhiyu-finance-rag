@@ -10,7 +10,8 @@ from typing import Literal
 
 from fastapi import FastAPI, HTTPException
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -150,6 +151,13 @@ def create_app(mode: str | None = None, source: Path | None = None) -> FastAPI:
     @app.exception_handler(RequestValidationError)
     async def invalid_question(request, exc):
         return JSONResponse({"detail": f"请输入 1–{MAX_QUESTION_CHARS} 个字符的问题。"}, status_code=422)
+
+    assets = Path(__file__).with_name("web_assets")
+    app.mount("/assets", StaticFiles(directory=assets), name="assets")
+
+    @app.get("/", include_in_schema=False)
+    def home():
+        return FileResponse(assets / "index.html")
 
     @app.get("/healthz")
     def health():

@@ -32,6 +32,7 @@ include-package-data = false
 "zhiyu_finance.glossary" = "data/fincuge_wordfreq"
 
 [tool.setuptools.package-data]
+"zhiyu_finance" = ["web_assets/*"]
 "zhiyu_finance.demo" = ["fixtures/demo_corpus.json", "fixtures/cpi_review.json"]
 "zhiyu_finance.glossary" = ["维基金融词典Top500.json", "方法说明.md"]
 

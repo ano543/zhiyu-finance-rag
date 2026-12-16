@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>知域金融 · 研究工作台</title>
+  <link rel="icon" href="/assets/mark.svg">
+  <link rel="stylesheet" href="/assets/style.css">
+  <script type="module" src="/assets/app.js"></script>
+</head>
+<body>
+  <aside id="sidebar">
+    <div class="brand"><img src="/assets/mark.svg" alt=""><div>知域金融<small>ZHIYU FINANCE</small></div></div>
+    <button id="new" data-icon="plus">新建问答</button>
+    <nav aria-label="工作台">
+      <button data-page="chat" data-icon="chat" class="active">金融问答</button>
+      <button data-page="review" data-icon="pulse">事件复盘</button>
+      <button data-page="data" data-icon="database">数据概览</button>
+    </nav>
+    <div class="history-title">最近提问<button id="clear" aria-label="清空提问记录" title="清空提问记录" data-icon="trash"></button></div>
+    <div id="history"></div>
+    <footer>
+      <button id="help" data-icon="help">使用说明</button>
+      <a data-icon="github" href="https://github.com/linma922-ganla/zhiyu-finance-rag" target="_blank" rel="noopener noreferrer">GitHub 仓库<span data-icon="external"></span></a>
+    </footer>
+  </aside>
+  <button id="shade" aria-label="关闭侧栏"></button>
+  <div id="workspace">
+    <header>
+      <button data-icon="panel" id="toggle" aria-label="切换侧栏" aria-controls="sidebar"></button>
+      <span class="crumb">研究工作台</span><span class="crumb" data-icon="chevron"></span>
+      <strong id="page-name">金融问答</strong>
+      <div class="spacer"></div>
+      <span id="connection">连接中</span>
+      <button id="dataset" data-icon="database"><span>数据源</span><i data-icon="down"></i></button>
+    </header>
+    <main>
+      <div id="reading">
+        <section id="result" aria-live="polite"><p>正在读取本地资料…</p></section>
+        <div id="bottom">
+          <div id="suggestions"></div>
+          <form id="composer">
+            <textarea rows="2" id="question" aria-label="金融问题" maxlength="512" placeholder="输入问题，查行情、核对数据或复盘事件…"></textarea>
+            <div class="controls">
+              <label data-icon="calendar"><select id="day" aria-label="限定新闻发布日期"><option value="">自动识别日期</option></select></label>
+              <div class="spacer"></div><small id="counter">0 / 512</small>
+              <button type="submit" id="send" data-icon="up" title="发送问题 (Enter)" aria-label="发送问题" disabled></button>
+            </div>
+          </form>
+          <p class="notice" id="notice">内容仅供研究参考，不构成投资建议。</p>
+        </div>
+      </div>
+      <aside id="evidence" aria-label="引用来源"></aside>
+    </main>
+  </div>
+  <dialog id="dialog"><div class="dialog-head"><h2></h2><button id="close" aria-label="关闭" data-icon="close"></button></div><div id="detail"></div></dialog>
+  <div id="toast" role="status"></div>
+</body>
+</html>

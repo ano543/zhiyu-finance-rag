@@ -22,6 +22,15 @@ class WebTests(unittest.TestCase):
         self.assertEqual(resp.headers["cache-control"], "no-store")
         return resp.json()
 
+    def test_offline_assets(self):
+        page = self.client.get("/")
+        self.assertEqual(page.status_code, 200)
+        self.assertIn("知域金融", page.text)
+        self.assertIn("frame-ancestors 'none'", page.headers["content-security-policy"])
+        for file in ["app.js", "ui.js", "answer.js", "mark.svg", "style.css"]:
+            self.assertEqual(self.client.get("/assets/" + file).status_code, 200)
+        self.assertEqual(self.client.get("/assets/%2E%2E/web.py").status_code, 404)
+
     def test_demo_is_disposable_and_independent_of_global_source(self):
         self.assertEqual(self.client.get("/healthz").json(), {"status": "ok"})
         status = self.client.get("/api/status").json()

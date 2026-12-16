@@ -34,3 +34,11 @@ curl -N -H 'Content-Type: application/json' -d '{"question":"贵金属最近行�
 - `POST /api/ask` 返回原始答案、路由、证据、处理耗时、是否合成以及结构化事实或 CPI 事件。状态 `verified` 代表已逐项核对，`sourced` 代表有引用，`partial` 代表缺少部分证据，`refused` 代表拒答。拒答仍是正常结果。
 - `POST /api/ask/stream` 使用 SSE。收到 `progress` 后等待一次 `result` 或 `error`，只传送经过核对的最终答案。普通请求的后端不可用错误返回 503。
 - 问题和答案不会由 Web 服务持久化。返回来源采用字段白名单，不包含原始链接的查询参数。
+
+## 浏览器回归
+
+使用另一个终端，在仓库根目录执行以下命令。需要先启动默认演示服务。脚本分别在 1440、1080 和 390 像素宽度下检查引用、重新提问、日期选择、回到问答、拒答、复盘缺口以及 HTML 文本安全。可传入 --chromium 指定本机浏览器路径，或用 --screenshots 指定截图目录。
+
+    python -m pip install playwright
+    python -m playwright install chromium
+    python tests/web_smoke.py
