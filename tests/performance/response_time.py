@@ -20,7 +20,8 @@ from zhiyu_finance.finance_rag import FinanceRag, format_answer
 
 
 CASES = {
-    "open": ("WTI 每桶收市报多少美元", "evidence_answer", "67.05"),
+    "open": ("WTI 原油的快讯里提到了什么行情？", "evidence_answer", "67.05"),
+    "facts": ("WTI 每桶收市报多少美元", "verified_facts", "67.05"),
     "rule": ("美国11月CPI同比实际值比预期差多少", "release", "0.1 个百分点"),
     "refusal": ("2026-11-27 沪指收盘报多少点", "refusal", "没有已同步的新闻"),
 }

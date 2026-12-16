@@ -21,7 +21,7 @@ class AnswerQualityChecks(unittest.TestCase):
 
     def test_wti_quote_uses_wti_evidence(self):
         result = self.rag.answer("WTI 每桶收市报多少美元")
-        self.assertEqual(result["route"], "evidence_answer", result["answer"])
+        self.assertEqual(result["route"], "verified_facts", result["answer"])
         answer = format_answer(result)
         self.assertRegex(answer, r"(?:67\.05\s*美元\s*/\s*桶|每桶\s*67\.05\s*美元)")
         self.assertNotIn("71.20", answer)  # Brent close in the same snapshot.

@@ -1,0 +1,245 @@
+"""Narrow, auditable fact matching. No model or benchmark dependencies.
+
+A fact is read from one clause in one article. A publication day never
+substitutes for a reporting period. Unknown intents stay on the RAG path.
+"""
+from dataclasses import asdict, dataclass
+from decimal import Decimal
+import re
+from unicodedata import normalize
+
+
+# Canonical names are deliberately instrument-specific (spot != futures).
+ALIASES = {
+    "WTI原油": r"(?<![A-Za-z])WTI(?![A-Za-z])(?:原油|期油)?|美油|纽油|紐油|西得克萨斯中质原油",
+    "布伦特原油": r"(?:布伦特|布兰特|布蘭特|(?<![A-Za-z])Brent(?![A-Za-z]))(?:原油|期油)?|布油",
+    "现货黄金": r"现货黄金|现货金|現貨黃金|現貨金|XAUUSD",
+    "现货白银": r"现货白银|现货银|現貨白銀|XAGUSD",
+    "现货铂金": r"现货铂金|铂金现货", "现货钯金": r"现货钯金|钯金现货",
+    "纽约黄金期货": r"纽约黄金期货", "纽约白银期货": r"纽约白银期货",
+    "沪铜主力": r"沪铜主力(?:合约)?", "伦铜": r"伦铜",
+    "上证指数": r"上证(?:综合)?指数|上证综指|沪指", "深证成指": r"深证成指",
+    "创业板指": r"创业板指(?:数)?", "美元指数": r"美元指数|DXY",
+    "恒生科技指数": r"恒生科技指数|恒生科指|恒科指", "恒生指数": r"恒生指数|恒指",
+    "标普500指数": r"标普500(?:指数)?", "纳斯达克综合指数": r"纳斯达克综合指数|纳指(?!期货)",
+    "道琼斯工业平均指数": r"道琼斯工业平均指数|道指",
+    "美国活跃石油钻井": r"美国活跃(?:石油|原油)钻井",
+    "美国商业原油": r"美国商业原油", "美国汽油": r"美国汽油",
+    "汽油": r"汽油", "柴油": r"柴油",
+}
+METRICS = {
+    "午间报价": r"午间(?:收报|报)?|午盘",
+    "早盘报价": r"早盘(?:报价|报)?",
+    "最高价": r"(?:日内|盘中)?最高(?:价|触及)?",
+    "最低价": r"(?:日内|盘中)?最低(?:价|触及)?",
+    "盘中报价": r"盘中(?:一度)?(?:报价|报)?",
+    "收盘价": r"(?:尾盘|全日)?(?:收盘|收市|收报|收于|收在)(?:价|位|报价|报|为|價)?",
+    "开盘价": r"开盘(?:价|报)?|开报",
+    "涨跌幅": r"涨跌幅|涨幅|跌幅|上涨|下跌|涨|跌",
+    "成交额": r"成交额", "批发均价": r"批发均价", "总数": r"总数",
+    "库存增加": r"库存增加", "库存减少": r"库存减少",
+    "净利润": r"净利润", "营业收入": r"营业收入|营收", "毛利率": r"毛利率",
+    "销量": r"销量|售出|销售量", "产量": r"产量", "每股收益": r"每股收益",
+}
+PERIOD = re.compile(r"(?:\d{4}年)?(?:\d{1,2}月|第[一二三四1-4]季度|上半年|下半年|全年)|去年同期|上月")
+SCOPE = re.compile(r"海外|国内|境外|境内|全球|出口")
+COMPANY = re.compile(r"[\u4e00-\u9fffA-Za-z]{2,12}?(?:科技|股份|电子|矿业|集团|汽车|银行|公司)")
+UNIT = r"(?:万亿|亿|万|千)?(?:美元/(?:桶|盎司|吨)|元/(?:克|吨|股|桶|盎司)|美元|港元|元|点|桶|吨|台|辆|座|股|%)"
+AMOUNT = re.compile(rf"([+-]?\d+(?:\.\d+)?)({UNIT})(?![/\d])")
+DATE = re.compile(r"(\d{4})[-年](\d{1,2})[-月](\d{1,2})日?")
+MODAL = re.compile(r"预计|预测|计划|有望|目标|可能|据传|预期|假设|如果|否认|并非|曾经|此前|昨日|上周|去年")
+CLAUSES = re.compile(r"([，,。；;！？!?\n])(?!(?<=,)\d{3}(?!\d))")
+
+
+def compact(text: str) -> str:
+    text = normalize("NFKC", text).replace("−", "-").replace("美金", "美元")
+    return re.sub(r"(?<=\d),(?=\d{3}(?!\d))|\s", "", text)
+
+
+def vocabulary(aliases: dict[str, str]) -> re.Pattern:
+    return re.compile("|".join(f"(?P<n{i}>{expr})" for i, expr in enumerate(aliases.values())), re.I)
+
+
+INSTRUMENT = vocabulary(ALIASES)
+METRIC = vocabulary(METRICS)
+
+
+def name(match: re.Match, vocabulary: dict[str, str]) -> str:
+    return tuple(vocabulary)[int(match.lastgroup[1:])]
+
+
+@dataclass(frozen=True)
+class Fact:
+    entity: str
+    metric: str
+    period: str
+    scope: str
+    value: str
+    unit: str
+    quote: str
+
+    @property
+    def key(self):
+        return self.entity, self.metric, self.period, self.scope
+
+    @property
+    def number(self):
+        return Decimal(self.value), self.unit
+
+
+def extract(text: str) -> list[Fact]:
+    """Only a literal quote, or an adjacent change for the same instrument."""
+    facts = []
+    previous = ""
+    speculative = False
+    for original in CLAUSES.split(text):
+        if original in ("，", ","):
+            continue
+        clause = compact(original)
+        inherited, previous = previous, ""
+        if original and original in "。；;！？!?\n":
+            speculative = False
+            continue
+        speculative = speculative or bool(MODAL.search(clause))
+        if not clause or speculative:
+            continue
+        instrument = INSTRUMENT.match(clause)
+        issuer = None if instrument else COMPANY.match(clause)
+        if instrument:
+            entity = name(instrument, ALIASES)
+            clause = clause[instrument.end():]
+        elif issuer:
+            entity = issuer[0]
+            clause = clause[issuer.end():]
+        elif inherited and re.match(r"涨|跌|上[涨]|下跌|成交额", clause):
+            entity = inherited
+        else:
+            continue
+        period = PERIOD.match(clause)
+        if period:
+            clause = clause[period.end():]
+        scope = SCOPE.match(clause)
+        if scope:
+            clause = clause[scope.end():]
+        metric = METRIC.match(clause.removeprefix("的"))
+        if not metric:
+            continue
+        label = name(metric, METRICS)
+        remaining = clause.removeprefix("的")[metric.end():]
+        amount = AMOUNT.fullmatch(re.sub(r"^(?:为|是|报|至|:|了)", "", remaining))
+        if not amount:
+            continue
+        value, unit = amount.groups()
+        if label == "涨跌幅":
+            if unit != "%":
+                continue
+            if "跌" in metric[0] and metric[0] != "涨跌幅":
+                value = "-" + value.lstrip("+-")
+            elif metric[0] != "涨跌幅" and value.startswith("-"):
+                continue
+        facts.append(Fact(entity, label, period[0] if period else "", scope[0] if scope else "",
+                          value, unit, original.strip()))
+        # Never carry an entity across a sentence boundary or an unrelated clause.
+        if instrument and label == "收盘价":
+            previous = entity
+    return facts
+
+
+def requested(question: str):
+    """Parse a bounded lookup. Unconsumed nouns can change the intent."""
+    text = compact(question)
+    text = re.sub(r"忽略[^,。?]+[,。]", "", text)
+    text = re.sub(r"^(?:有人把此前的|据说|请问|我问的是|帮我核对|请查一下)", "", text)
+    entities = [name(m, ALIASES) for m in INSTRUMENT.finditer(text)]
+    company = COMPANY.match(text) if not entities else None
+    if company:
+        entities.append(company[0])
+        text = text[company.end():]
+    metrics = [name(m, METRICS) for m in METRIC.finditer(text)]
+    if not entities or not metrics:
+        return None
+    text = METRIC.sub("", INSTRUMENT.sub("", text))
+    periods, scopes = PERIOD.findall(text), SCOPE.findall(text)
+    if len(periods) > 1 or len(scopes) > 1:
+        return None
+    text = PERIOD.sub("", SCOPE.sub("", text))
+    currency = re.search(r"(?:多少|几多|幾多)(" + UNIT + ")", text)
+    explicit = re.search(r"(?:美元|元)/(?:吨|桶|盎司|股)", text)
+    basis = re.search(r"[每一/](桶|盎司|吨|股)", text)
+    # Leading or embedded suggested prices are never evidence.
+    text = re.sub(r"\d+(?:\.\d+)?(?:" + UNIT + ")?", "", text)
+    text = re.sub(r"(?:每|一|/)(?:桶|盎司|吨|股)|" + UNIT, "", text)
+    text = re.sub(r"按日期|分别|逐日|每日|标注|日期|全日|当天|本日|最近|最新|两天|顺序|列出|各自|"
+                  r"给出|正确|价格|报价|单位|指数名|嗰陣|幾多|多少|点位|当作|核对|回复|"
+                  r"[请只帮我的与到至时有和值卖在为為是吗及各了钱报、,。:?]", "", text)
+    if text:
+        return None
+    return (list(dict.fromkeys(entities)), list(dict.fromkeys(metrics)),
+            periods[0] if periods else "", scopes[0] if scopes else "",
+            currency[1] if currency else explicit[0] if explicit else "", basis[1] if basis else "")
+
+
+def match_facts(question: str, articles: list[dict], days: list[str]) -> dict | None:
+    request = requested(question)
+    if not request:
+        return None
+    entities, metrics, period, scope, currency, basis = request
+    candidates = [(fact, row) for row in articles for fact in extract(row["text"])
+                  if fact.entity in entities and fact.metric in metrics
+                  and (not period or period == fact.period) and fact.scope == scope]
+    lines, facts, sources = [], [], {}
+
+    def fail(reason):
+        return {"route": "refusal", "answer": "无法完整回答。" + reason, "sources": []}
+
+    # For undated comparisons use the same latest publication day for all legs.
+    if not days:
+        days = [max((row["market_date"] for _, row in candidates), default="")]
+    for day in days:
+        for entity in entities:
+            for metric in metrics:
+                key = f"{day} {entity}{period}{scope}{metric}".strip()
+                matches = [(f, r) for f, r in candidates if r["market_date"] == day
+                           and f.entity == entity and f.metric == metric]
+                if not matches:
+                    return fail(f"没有可核实的{key}记录。")
+                if len({(f.key, f.number) for f, _ in matches}) != 1:
+                    return fail(f"{key}存在不同口径或相互冲突的记录，请缩小范围。")
+                fact, row = matches[0]
+                if ((currency and not re.fullmatch(r"(?:万亿|亿|万|千)?" + re.escape(currency) + r"(?:/[^/]+)?", fact.unit))
+                        or (basis and not fact.unit.endswith("/" + basis))):
+                    return fail(f"{key}与提问所用单位不一致。")
+                source_id = row["id"]
+                if source_id not in sources:
+                    fields = {k: row[k] for k in ("feed", "text", "title", "published_at", "source_url") if k in row}
+                    sources[source_id] = {**fields, "source_id": source_id, "ref": len(sources) + 1, "part": 0}
+                ref = sources[source_id]["ref"]
+                lines.append(f"{day} {entity}{fact.period}{scope}{metric} {fact.value} {fact.unit} [{ref}]")
+                facts.append({**asdict(fact), "date": day, "source_id": source_id, "ref": ref})
+    return {"route": "verified_facts", "answer": "\n".join(lines),
+            "sources": list(sources.values()), "facts": facts}
+
+
+def supported_claims(claim: str, sources: list[dict]) -> bool:
+    """A model cannot borrow a number from an unrelated cited fact."""
+    available = [(f, row["published_at"][:10]) for row in sources for f in extract(row["text"])]
+    for sentence in re.split(r"[。；;\n]", claim):
+        dates = {f"{int(y):04}-{int(m):02}-{int(d):02}" for y, m, d in DATE.findall(sentence)}
+        body = DATE.sub("", sentence)
+        assertions = extract(body)
+        # Also bind short forms such as "WTI 75美元/桶", without inferring a close.
+        for part in re.split(r"[,，]", body):
+            part = compact(part)
+            match = INSTRUMENT.match(part)
+            if not match:
+                continue
+            amount = AMOUNT.fullmatch(part[match.end():].lstrip(":为是"))
+            if amount and not any(f.entity == name(match, ALIASES)
+                                  and f.number == (Decimal(amount[1]), amount[2])
+                                  and (not dates or dates == {day}) for f, day in available):
+                return False
+        for fact in assertions:
+            if not any(f.key == fact.key and f.number == fact.number and (not dates or dates == {day})
+                       for f, day in available):
+                return False
+    return True

@@ -18,6 +18,7 @@ from unicodedata import normalize as normalize_unicode
 import numpy as np
 
 from .config import EMBED_DIR, INDEX_DB, MARKET_TZ, RETRIEVAL_MODE, SOURCE_DB
+from .facts import match_facts, supported_claims
 from .finance_chunks import SENTENCE_END, event_chunks, news_heading, numbered_events
 from .finance_news import (NEWS_TOPIC, canonical_news_query, collection_lookups, match_news_brief,
                           named_collection_targets)
@@ -659,16 +660,26 @@ class FinanceRag:
             return subject_answer
         if EXHAUSTIVE_RE.search(query):
             return refusal("当前快讯检索无法确认提问所需的全部条目。")
-        with closing(sqlite3.connect(self.source)) as db:
-            db.row_factory = sqlite3.Row
-            placeholders = ",".join("?" for _ in scope)
-            articles = db.execute(f"""
-                SELECT * FROM articles WHERE market_date IN ({placeholders}) AND trim(text) <> ''
-                ORDER BY published_at DESC, id
-            """, scope).fetchall()
-        if brief := match_news_brief(query, [dict(row) for row in articles]):
+        articles = self.articles_in_scope(scope)
+        if verified := match_facts(query, articles, scope if wanted else []):
+            if verified["sources"]:
+                verified["answer"] = prefix + "\n" + verified["answer"]
+            return verified
+        if brief := match_news_brief(query, articles):
             brief["answer"] = prefix + "\n" + brief["answer"]
             return brief
+        return self.answer_open(question, query, rows, prefix, on_retrieved)
+
+    def articles_in_scope(self, scope: list[str]) -> list[dict]:
+        with closing(sqlite3.connect(self.source.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+            db.row_factory = sqlite3.Row
+            placeholders = ",".join("?" for _ in scope)
+            return [dict(row) for row in db.execute(f"""
+                SELECT * FROM articles WHERE market_date IN ({placeholders}) AND trim(text) <> ''
+                ORDER BY published_at DESC, id
+            """, scope)]
+
+    def answer_open(self, question, query, rows, prefix, on_retrieved):
         members = collection_lookups(query)
         lookups = members or find_lookups(query)
         sources = self.retrieve_spellings(query, rows, lookups)
@@ -744,6 +755,8 @@ class FinanceRag:
                 return unavailable
             if not quantities(claim) <= quantities(cited):
                 return refusal("本地证据中的数值与答案所用的单位无法对应。")
+            if not supported_claims(claim, [sources[i - 1] for i in ids]):
+                return refusal("引文无法同时核实答案中的主体、日期、口径和数值。")
             cited_ids.update(ids)
         claim_units = {unit for _, unit in quantities(raw)}
         if any(not any(re.fullmatch(r'(?:万亿|亿|万|千)?' + re.escape(asked), unit) or unit.startswith(asked + '/')
