@@ -9,6 +9,7 @@ from .score import corpus, evaluate
 
 OUT = ROOT.parents[1] / "zhiyu_finance" / "web_assets" / "evaluation.json"
 RUNS = {
+    "verified": ("核验版 · Qwen 0.5B", "verified.jsonl"),
     "snapshot": ("只读规则 · BM25", "snapshot.jsonl"),
     "baseline": ("历史基线 · Qwen 0.5B", "legacy.jsonl"),
 }

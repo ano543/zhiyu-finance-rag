@@ -44,6 +44,7 @@ def check(browser, url, width, height, output):
     if output:
         page.screenshot(path=output / f"evaluation-{width}.png")
     assert page.evaluate("document.documentElement.scrollWidth") <= width
+    expect(page.locator(".scores")).to_contain_text("94 / 96")
     page.locator("#run").select_option("baseline")
     expect(page.locator(".scores")).to_contain_text("58 / 96")
     page.locator("#run").select_option("snapshot")
