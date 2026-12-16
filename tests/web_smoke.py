@@ -44,10 +44,18 @@ def check(browser, url, width, height, output):
     if output:
         page.screenshot(path=output / f"evaluation-{width}.png")
     assert page.evaluate("document.documentElement.scrollWidth") <= width
-    expect(page.locator(".scores")).to_contain_text("94 / 96")
+    expect(page.locator(".scores")).to_contain_text("96 / 96")
+    page.get_by_role("searchbox").fill("F006")
+    page.locator(".case").click()
+    answer = page.locator("#detail pre").first
+    expect(answer).to_contain_text("沪铜主力收盘价 74520 元/吨")
+    expect(answer).to_contain_text("伦铜收盘价 9420 美元/吨")
+    page.keyboard.press("Escape")
+    page.get_by_role("searchbox").fill("")
     page.locator("#run").select_option("baseline")
     expect(page.locator(".scores")).to_contain_text("58 / 96")
     page.locator("#run").select_option("snapshot")
+    expect(page.locator(".scores")).to_contain_text("91 / 96")
     page.locator("#outcome").select_option("improved")
     page.get_by_role("searchbox").fill("F024")
     expect(page.locator(".case")).to_have_count(1)

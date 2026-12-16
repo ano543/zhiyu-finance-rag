@@ -41,6 +41,95 @@ class FactTests(unittest.TestCase):
         self.assertNotIn("74.22", result["answer"])
         self.assertIn("69.43", result["answer"])
 
+    def test_daily_quotes_keep_both_original_currencies_and_references(self):
+        result = self.rag.answer("2026-11-16 沪铜主力和伦铜当日分别报多少？请保留各自币种和单位。")
+        self.assertEqual(result["route"], "verified_facts")
+        self.assertEqual([(f["entity"], f["metric"], f["unit"], f["value"]) for f in result["facts"]],
+                         [("沪铜主力", "收盘价", "元/吨", "74520"), ("伦铜", "收盘价", "美元/吨", "9420")])
+        for fact in result["facts"]:
+            self.assertIn(fact["quote"], result["sources"][fact["ref"] - 1]["text"])
+        incompatible = self.rag.answer("2026-11-16 沪铜主力和伦铜分别报多少美元/吨？")
+        self.assertEqual(incompatible["route"], "refusal")
+        self.assertFalse(incompatible["sources"])
+
+    def test_unspecified_quote_requires_one_shared_session(self):
+        def quote(*texts):
+            rows = [dict(id=str(i), market_date="2031-06-02", text=t) for i, t in enumerate(texts)]
+            return match_facts("现货白银与现货黄金分别报多少？", rows, [])
+
+        silver = "现货白银早盘报26美元/盎司。"
+        gold = "现货黄金早盘报2010美元/盎司。"
+        later = "现货黄金收于2010美元/盎司。"
+        result = quote(gold, silver)
+        self.assertEqual([f["metric"] for f in result["facts"]], ["早盘报价"] * 2)
+        self.assertIn("早盘报价", result["answer"])
+        for texts in [(silver,), (silver, later), (gold, silver, later),
+                      (silver, gold, "现货黄金早盘报2011美元/盎司。"),
+                      (silver, "现货黄金日内最低价2000美元/盎司。")]:
+            with self.subTest(texts=texts):
+                self.assertEqual(quote(*texts)["route"], "refusal")
+        self.assertIsNone(match_facts("美油报多少，为什么上涨？", [], []))
+        self.assertIsNone(match_facts("美油和未知品种分别报多少？", [], []))
+
+    def test_quarterly_correction_uses_the_issuer_and_period_from_evidence(self):
+        result = self.rag.answer("2026-11-16 有人说青谷季度营收是31亿元，请根据公告更正为准确金额。")
+        self.assertEqual(result["route"], "verified_facts")
+        self.assertNotIn("31", result["answer"])
+        fact, = result["facts"]
+        self.assertEqual((fact["entity"], fact["period"], fact["metric"], fact["value"], fact["unit"]),
+                         ("青谷矿业", "第三季度", "营业收入", "8.6", "亿元"))
+        self.assertIn(fact["quote"], result["sources"][0]["text"])
+
+    def test_short_name_uniqueness_precedes_filtering_on_metric_or_amount(self):
+        def lookup(query, *other):
+            texts = ["北川科技第二季度净利润为2.30亿元。", *other]
+            rows = [dict(id=str(i), market_date="2030-09-20", text=t) for i, t in enumerate(texts)]
+            return match_facts(query, rows, [])
+
+        question = "听说北川季度净利润为9亿元，请核实。"
+        self.assertEqual(lookup(question)["facts"][0]["value"], "2.30")
+        result = lookup("北川季度净利润多少亿元？", "北川科技全年净利润为9亿元。")
+        self.assertEqual(result["facts"][0]["period"], "第二季度")
+        result = lookup("有人说北川科技第二季度净利润为32亿元吗？", "北川银行第二季度净利润为32亿元。")
+        self.assertEqual(result["facts"][0]["value"], "2.30")
+        for distractor in ("北川股份上月销量为200台。", "北川银行预计全年营收为30亿元。",
+                           "北川科技第一季度净利润为9亿元。", "北川科技第二季度净利润为9亿元。"):
+            with self.subTest(distractor=distractor):
+                result = lookup(question, distractor)
+                self.assertEqual(result["route"], "refusal")
+                self.assertFalse(result["sources"])
+        for query in ("北川季度净利润多少美元？", "北川季度营收多少亿元？", "北川第二季度营收是多少？",
+                      "北川第一季度净利润多少亿元？", "北川新季度净利润多少亿元？"):
+            self.assertEqual(lookup(query)["route"], "refusal", query)
+        self.assertIsNone(lookup("北川季度净利润多少，为什么下滑？"))
+
+    def test_report_period_is_not_inferred_from_the_latest_publication(self):
+        rows = [dict(id="a", market_date="2030-09-10", text="晨曦电子第二季度营业收入为3.1亿元。"),
+                dict(id="b", market_date="2030-09-12", text="晨曦电子第一季度营业收入为1亿元。")]
+        result = match_facts("晨曦季度营收是多少？", rows, [])
+        self.assertEqual(result["route"], "refusal")
+        self.assertIn("报告期", result["answer"])
+        result = match_facts("晨曦二季度营收是1亿元，请按财报更正为正确数字。", rows, [])
+        self.assertEqual(result["facts"][0]["source_id"], "a")
+        rows[1]["title"] = "晨曦集团业务动态"
+        self.assertEqual(match_facts("晨曦二季度营收多少？", rows, [])["route"], "refusal")
+
+    def test_source_itself_must_use_an_appropriate_unit(self):
+        samples = [
+            ("明华季度净利润多少？", "明华科技第三季度净利润为34%。"),
+            ("明华季度营收多少？", "明华集团第三季度营业收入为28万吨。"),
+            ("明华季度营收多少？", "明华集团第三季度营业收入为1元/股。"),
+            ("沪铜主力当日报多少？", "沪铜主力合约收于73300吨。"),
+            ("沪指的收盘价是多少？", "沪指收于3000元。"),
+        ]
+        for question, claim in samples:
+            with self.subTest(claim=claim):
+                rows = [dict(id="s", published_at="2031-03-03", market_date="2031-03-03", text=claim)]
+                result = match_facts(question, rows, [])
+                self.assertEqual(result["route"], "refusal")
+                self.assertIn("原文单位", result["answer"])
+                self.assertFalse(supported_claims(claim, rows))
+
     def test_publication_date_and_intraday_are_distinct(self):
         result = self.rag.answer("2026-11-17 至 2026-11-18，按日期分别列出两天 WTI 收盘价。")
         self.assertEqual([(f["date"], f["value"]) for f in result["facts"]],

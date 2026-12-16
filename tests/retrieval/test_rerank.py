@@ -38,6 +38,15 @@ class RerankTests(unittest.TestCase):
                                           "星云汽车7月海外销量为950辆。")]
         self.assertEqual(rerank("星云汽车7月海外销量多少辆？", rows), [rows[2], *rows[:2]])
 
+    def test_invalid_quote_unit_does_not_gain_priority_or_hide_a_conflict(self):
+        rows = [dict(id="u1", market_date="2031-02-07", text="伦铜收于9200吨。"),
+                dict(id="u2", market_date="2031-02-07", text="伦铜收于9100美元/吨。")]
+        ordered = rerank("伦铜当日报多少？", rows)
+        self.assertEqual(ordered, rows[::-1])
+        result = match_facts("伦铜当日报多少？", ordered, [])
+        self.assertEqual(result["route"], "refusal")
+        self.assertIn("冲突", result["answer"])
+
     def test_open_question_still_requires_review_and_cites_post_rerank_reference(self):
         query = "美油收盘价是多少，为什么上涨？"
         rows = [

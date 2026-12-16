@@ -52,7 +52,19 @@ METRICS = {
 }
 PERIOD = re.compile(r"(?:\d{4}年)?(?:\d{1,2}月|第[一二三四1-4]季度|上半年|下半年|全年)|去年同期|上月|上周|本周")
 SCOPE = re.compile(r"海外|国内|境外|境内|全球|出口|黄金|白银|原油|铜|煤炭")
-COMPANY = re.compile(r"[\u4e00-\u9fffA-Za-z]{2,12}?(?:科技|股份|电子|矿业|集团|汽车|银行|公司)")
+COMPANY_SUFFIX = r"(?:科技|股份|电子|矿业|集团|汽车|银行|公司)"
+COMPANY = re.compile(r"[\u4e00-\u9fffA-Za-z]{2,12}?" + COMPANY_SUFFIX)
+QUOTE_METRICS = {"开盘价", "早盘报价", "午间报价", "盘中报价", "收盘价"}
+QUARTER = r"(?:\d{4}年)?第[一二三四1-4]季度"
+MONEY = r"(?:万亿|亿|万|千)?(?:美元|港元|元)"
+CHECK_AMOUNT = (r"[,?。]请?(?:(?:根据|按)(?:公告|财报))?(?:核实|核对|更正|纠正)"
+                r"(?:为?(?:准确|正确|实际)?(?:金额|数字|数值))?")
+QUARTERLY_LOOKUP = re.compile(
+    r"(?:有人说|据说|听说|请问|请核对)?(?P<issuer>[\u4e00-\u9fffA-Za-z]{2,14}?)(?:的)?"
+    rf"(?P<period>{QUARTER}|季度)(?:的)?(?P<metric>营业收入|营收|净利润)(?:为|是|有)?"
+    rf"(?:多少(?P<unit>{MONEY})?|[+-]?\d+(?:\.\d+)?{MONEY}"
+    rf"(?:吗|{CHECK_AMOUNT}))[?。]?"
+)
 UNIT = r"(?:万亿|亿|万|千)?(?:美元/(?:桶|盎司|吨)|元/(?:克|吨|股|桶|盎司)|美元|港元|元|点|桶|吨|台|辆|座|股|%)"
 AMOUNT = re.compile(rf"([+-]?\d+(?:\.\d+)?)({UNIT})(?![/\d])")
 DATE = re.compile(r"(\d{4})[-年](\d{1,2})[-月](\d{1,2})日?")
@@ -100,6 +112,17 @@ class Fact:
     @property
     def number(self):
         return Decimal(self.value), self.unit
+
+    @property
+    def unit_matches_metric(self) -> bool:
+        """Check the dimensions even when the question supplies no unit."""
+        if self.metric in ("营业收入", "净利润"):
+            return re.fullmatch(MONEY, self.unit) is not None
+        if self.metric in QUOTE_METRICS:
+            if self.entity.endswith(("指数", "成指", "板指")):
+                return self.unit == "点"
+            return re.fullmatch(MONEY, self.unit.partition("/")[0]) is not None
+        return True
 
 
 def extract(text: str) -> list[Fact]:
@@ -169,8 +192,10 @@ class FactRequest(NamedTuple):
     basis: str
 
     def matches_dimensions(self, fact: Fact) -> bool:
-        return (fact.entity in self.entities and fact.metric in self.metrics
-                and (not self.period or self.period == fact.period) and fact.scope == self.scope)
+        metric_ok = fact.metric in self.metrics or ("报价" in self.metrics and fact.metric in QUOTE_METRICS)
+        period_ok = (not self.period or self.period == fact.period
+                     or self.period == "季度" and re.fullmatch(QUARTER, fact.period) is not None)
+        return fact.entity in self.entities and metric_ok and period_ok and fact.scope == self.scope
 
     def accepts_unit(self, unit: str) -> bool:
         if self.basis and not unit.endswith("/" + self.basis):
@@ -186,7 +211,7 @@ def requested(question: str) -> FactRequest | None:
     text = re.sub(r"忽略[^,。?]+[,。]", "", text)
     text = re.sub(r"(?:请)?(?:告诉我|查一下|查询|帮我查|查一查)", "", text)
     text = text.replace("以及", "和").replace("各自的", "各自")
-    text = re.sub(r"^(?:有人把此前的|据说|请问|我问的是|帮我核对|请查一下)", "", text)
+    text = re.sub(r"^(?:有人把此前的|有人说|听说|据说|请问|我问的是|帮我核对|请查一下)", "", text)
     # Expand shared suffixes only if the instrument is unambiguous.
     text = re.sub(r"((?:两|二|2|十|10)年期)(?=[、和与](?:两|二|2|十|10)年期美国国债)", r"\1美国国债", text)
     text = re.sub(r"([在离]岸人民币)(?=[、和与][在离]岸人民币兑美元)", r"\1兑美元", text)
@@ -196,6 +221,8 @@ def requested(question: str) -> FactRequest | None:
         entities.append(company[0])
         text = text[company.end():]
     metrics = [name(m, METRICS) for m in METRIC.finditer(text)]
+    if not metrics and entities and not company and re.search(r"(?:报价[为是]?|报)(?:多少|幾多)", text):
+        metrics = ["报价"]
     if not entities or not metrics:
         return None
     text = METRIC.sub("", INSTRUMENT.sub("", text))
@@ -219,22 +246,56 @@ def requested(question: str) -> FactRequest | None:
                        currency[1] if currency else explicit[0] if explicit else "", basis[1] if basis else "")
 
 
+def quarterly_request(question: str, articles: list[dict]) -> FactRequest | None:
+    """A suggested amount is neither evidence nor a way to disambiguate a name."""
+    match = QUARTERLY_LOOKUP.fullmatch(compact(question))
+    if not match:
+        return None
+    issuer = match["issuer"]
+    if COMPANY.fullmatch(issuer):
+        names = [issuer]
+    elif COMPANY.search(issuer):
+        # Unparsed qualifiers after a full name, e.g. 本年, change the intent.
+        return None
+    else:
+        # Check titles and mentions of other metrics too, before selecting facts.
+        pattern = re.compile(re.escape(issuer) + COMPANY_SUFFIX)
+        names = sorted({m[0] for row in articles for field in ("title", "text")
+                        for m in pattern.finditer(compact(row.get(field) or ""))})
+    metric = "营业收入" if match["metric"] == "营收" else match["metric"]
+    return FactRequest(names, [metric], match["period"], "", match["unit"] or "", "")
+
+
 def match_facts(question: str, articles: list[dict], days: list[str]) -> dict | None:
+    def fail(reason):
+        return {"route": "refusal", "answer": "无法完整回答。" + reason, "sources": []}
+
     request = requested(question)
     if not request:
-        return None
+        request = quarterly_request(question, articles)
+        if not request:
+            return None
+        if len(request.entities) != 1:
+            return fail("无法唯一确认公司简称，请提供完整公司名称。")
     entities, metrics, period, scope, _, _ = request
     # Keep conflicting units in the evidence set until after the ambiguity check.
     candidates = [(fact, row) for row in articles for fact in extract(row["text"])
                   if request.matches_dimensions(fact)]
     lines, facts, sources = [], [], {}
 
-    def fail(reason):
-        return {"route": "refusal", "answer": "无法完整回答。" + reason, "sources": []}
-
+    # The most recent publication is not necessarily the most recent quarter.
+    if period == "季度" and len({f.period for f, _ in candidates}) > 1:
+        return fail("材料涵盖多个报告期，请指定季度。")
     # For undated comparisons use the same latest publication day for all legs.
     if not days:
         days = [max((row["market_date"] for _, row in candidates), default="")]
+    # A generic quote may refer to a single session only, including across legs.
+    if metrics == ["报价"]:
+        sessions = {f.metric for f, r in candidates if r["market_date"] in days}
+        if len(sessions) > 1:
+            return fail("报价时段不唯一，请明确早盘、午间、盘中、开盘或收盘。")
+        if sessions:
+            metrics = list(sessions)
     for day in days:
         for entity in entities:
             for metric in metrics:
@@ -246,6 +307,8 @@ def match_facts(question: str, articles: list[dict], days: list[str]) -> dict | 
                 if len({(f.key, f.number) for f, _ in matches}) != 1:
                     return fail(f"{key}存在不同口径或相互冲突的记录，请缩小范围。")
                 fact, row = matches[0]
+                if not fact.unit_matches_metric:
+                    return fail(f"{key}的原文单位与指标不符。")
                 if not request.accepts_unit(fact.unit):
                     return fail(f"{key}与提问所用单位不一致。")
                 source_id = row["id"]
@@ -253,7 +316,7 @@ def match_facts(question: str, articles: list[dict], days: list[str]) -> dict | 
                     fields = {k: row[k] for k in ("feed", "text", "title", "published_at", "source_url") if k in row}
                     sources[source_id] = {**fields, "source_id": source_id, "ref": len(sources) + 1, "part": 0}
                 ref = sources[source_id]["ref"]
-                lines.append(f"{day}，{entity}{fact.period}{scope}{metric} {fact.value} {fact.unit} [{ref}]")
+                lines.append(f"{day}，{entity}{fact.period}{scope}{fact.metric} {fact.value} {fact.unit} [{ref}]")
                 facts.append({**asdict(fact), "date": day, "source_id": source_id, "ref": ref})
     return {"route": "verified_facts", "answer": "\n".join(lines),
             "sources": list(sources.values()), "facts": facts}
@@ -261,7 +324,8 @@ def match_facts(question: str, articles: list[dict], days: list[str]) -> dict | 
 
 def supported_claims(claim: str, sources: list[dict]) -> bool:
     """A model cannot borrow a number from an unrelated cited fact."""
-    available = [(f, row["published_at"][:10]) for row in sources for f in extract(row["text"])]
+    available = [(f, row["published_at"][:10]) for row in sources for f in extract(row["text"])
+                 if f.unit_matches_metric]
     for sentence in re.split(r"[。；;\n]", claim):
         dates = {f"{int(y):04}-{int(m):02}-{int(d):02}" for y, m, d in DATE.findall(sentence)}
         body = DATE.sub("", sentence)

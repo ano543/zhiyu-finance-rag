@@ -19,7 +19,7 @@ def rerank(question: str, sources: list[dict]) -> list[dict]:
     intent = requested(FOLLOW_UP.sub("", question))
     if intent:
         def priority(row):
-            return any(intent.matches_dimensions(fact) and intent.accepts_unit(fact.unit)
+            return any(intent.matches_dimensions(fact) and fact.unit_matches_metric and intent.accepts_unit(fact.unit)
                        for fact in extract(row["text"]))
 
     elif any(mentions(question)):
