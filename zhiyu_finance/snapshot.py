@@ -1,6 +1,7 @@
 """Read-only, model-free news QA using the same routing as the desktop."""
 from contextlib import closing, contextmanager
 from datetime import date
+from itertools import islice
 from pathlib import Path
 import sqlite3
 from tempfile import TemporaryDirectory
@@ -8,7 +9,7 @@ from tempfile import TemporaryDirectory
 from .config import PACKAGED
 from .finance_chunks import NewsChunk, news_heading, numbered_events
 from .finance_rag import EmptyCorpusError, FinanceRag, TOP_K, refusal
-from .retrieval import lexical_scores, ranked_candidates
+from .retrieval import lexical_scores, ranked_candidates, spread_dates
 
 
 @contextmanager
@@ -52,7 +53,8 @@ class SnapshotRag(FinanceRag):
         """Independent lexical probe. Never treat relevance as verification."""
         documents = (row["title"] + "\n" + row["text"] for row in rows)
         _, scores = lexical_scores(question, documents, with_bm25=True)
-        return [self.source_fields(rows[i]) for i in ranked_candidates(scores, scores > 0, limit)]
+        order = ranked_candidates(scores, scores > 0, len(rows))
+        return [self.source_fields(rows[i]) for i in islice(spread_dates(question, rows, order), max(0, limit))]
 
     def answer_open(self, question, query, rows, prefix, on_retrieved):
         if self.completion is not None:

@@ -1,6 +1,6 @@
 """Lexical scoring and rank fusion over the chunks eligible for one lookup."""
 
-from collections import Counter
+from collections import Counter, deque
 from collections.abc import Iterable, Iterator
 from math import log1p
 import re
@@ -12,6 +12,7 @@ import numpy as np
 TOKEN = re.compile(r"[\u3400-\u9fff]+|[a-z0-9]+(?:[._/-][a-z0-9]+)*")
 BM25_K1, BM25_B = 1.2, 0.75
 RRF_K, RRF_DEPTH = 60, 50
+BY_DATE = re.compile(r"日期|按日|逐[日天]|每[日天]|[两多][日天]|逐个交易日")
 
 
 def tokens(text: str) -> Iterator[str]:
@@ -61,6 +62,27 @@ def lexical_scores(
 def ranked_candidates(scores: np.ndarray, eligible: np.ndarray, depth: int) -> np.ndarray:
     indices = np.flatnonzero(eligible)
     return indices[np.argsort(-scores[indices], kind="stable")[:depth]]
+
+
+def spread_dates(question: str, rows, order: Iterable[int]) -> Iterator[int]:
+    """Round-robin eligible hits by publication day for explicit daily comparisons."""
+    if not BY_DATE.search(question):
+        yield from order
+        return
+    # Preserve the highest-ranked day first and score order within each day.
+    # This is applied after score thresholds, without one encoder call per day.
+    groups = {}
+    for i in order:
+        row = rows[i]
+        day = row["market_date"] if "market_date" in row.keys() else ""
+        groups.setdefault(day, []).append(i)
+    active = deque(map(iter, groups.values()))
+    while active:
+        group = active.popleft()
+        index = next(group, None)
+        if index is not None:
+            yield index
+            active.append(group)
 
 
 def reciprocal_rank_fusion(*rankings: Iterable[int]) -> list[int]:

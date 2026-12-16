@@ -22,10 +22,10 @@ from .facts import match_facts, supported_claims
 from .finance_chunks import SENTENCE_END, event_chunks, news_heading, numbered_events
 from .finance_news import (NEWS_TOPIC, canonical_news_query, collection_lookups, match_news_brief,
                           named_collection_targets)
-from .finance_query import Lookup, find_lookups, spelling_pattern
+from .finance_query import Lookup, find_lookups, mentions_asset, quote_targets, spelling_pattern
 from .generator import LocalModelError, PromptTooLong
 from .macro import supported_macro
-from .retrieval import RRF_DEPTH, lexical_scores, ranked_candidates, reciprocal_rank_fusion, tokens
+from .retrieval import BY_DATE, RRF_DEPTH, lexical_scores, ranked_candidates, reciprocal_rank_fusion, spread_dates, tokens
 
 
 INDEX_VERSION = "minilm-v2-event-title"
@@ -574,7 +574,7 @@ class FinanceRag:
                 ranked_candidates(bm25, coverage >= .12, depth),
             )
         source_counts, event_counts, seen_text, sources = Counter(), Counter(), set(), []
-        for index in order:
+        for index in spread_dates(question, rows, order):
             row = rows[index]
             source_id = row["source_id"]
             if source_counts[source_id] >= 3:
@@ -582,7 +582,8 @@ class FinanceRag:
             event = (source_id, row["event_group"], row["event_number"])
             if row["event_number"] and event_counts[event] >= 2:
                 continue
-            signature = normalize_unicode("NFKC", row["text"] or row["title"]).strip()
+            day = row["market_date"] if "market_date" in row.keys() else ""
+            signature = (day, normalize_unicode("NFKC", row["text"] or row["title"]).strip())
             if signature in seen_text:
                 continue
             seen_text.add(signature)
@@ -605,19 +606,21 @@ class FinanceRag:
         if not lookups:
             return self.retrieve(question, rows)
         texts = [normalize_unicode("NFKC", row["title"] + "\n" + row["text"]) for row in rows]
+        depth_limit = TOP_K if BY_DATE.search(question) else 2
         grouped = []
         for lookup in lookups:
             candidates = []
             for spelling, variant in lookup.queries:
                 pattern = lookup.entity.pattern if lookup.use_entity_pattern else spelling_pattern([spelling])
-                matching_rows = [row for row, text in zip(rows, texts) if pattern.search(text)
+                matching_rows = [row for row, text in zip(rows, texts)
+                                 if (pattern.search(text) if lookup.use_entity_pattern else mentions_asset(pattern, text))
                                  and (lookup.scope is None or lookup.scope.search(text))]
                 if matching_rows:
-                    candidates.append(self.retrieve(variant, matching_rows, limit=2))
+                    candidates.append(self.retrieve(variant, matching_rows, limit=depth_limit))
             if candidates:
                 grouped.append(candidates)
         sources, seen = [], set()
-        for depth in range(2):
+        for depth in range(depth_limit):
             # Interleave entities and spellings so that one frequent spelling cannot fill the context.
             for position in range(max((len(group) for group in grouped), default=0)):
                 for group in grouped:
@@ -718,11 +721,13 @@ class FinanceRag:
         if on_retrieved:
             on_retrieved(len(sources))
         targets = named_collection_targets(query)
-        if targets:
+        instruments = quote_targets(query, lookups)
+        if targets or instruments:
             corpus = [normalize_unicode("NFKC", row["title"] + " " + row["text"]) for row in sources]
             absent = [name for name, pattern in targets if not any(pattern.search(text) for text in corpus)]
+            absent.extend(e.name for e in instruments if not any(mentions_asset(e.pattern, text) for text in corpus))
             if absent:
-                return refusal(f"本地材料中没有与{'、'.join(absent)}对应的证据。")
+                return refusal(f"本地材料中没有与{'、'.join(dict.fromkeys(absent))}对应的证据。")
         from .generator import generate_local
 
         generate = self.completion or generate_local
@@ -775,7 +780,7 @@ class FinanceRag:
         if not lines or any(re.search(r"证据不足|缺少[:：]|无法回答|无法确认|未提供|无法完整回答|无具体信息", line)
                             for line in lines):
             return unavailable
-        cited_ids = set()
+        cited_ids, covered = set(), set()
         for line in lines:
             ids = [int(ref) for group in SOURCE_RE.findall(line) for ref in re.findall(r"[0-9]+", group)]
             if not all(1 <= ref <= len(sources) for ref in ids):
@@ -798,7 +803,15 @@ class FinanceRag:
                 return refusal("引文无法核实所述宏观指标的公布值、预期或前值。")
             if not supported_claims(claim, references):
                 return refusal("引文无法同时核实答案中的主体、日期、口径和数值。")
+            # Citing a genuine quote for a different asset must not pass review.
+            if instruments:
+                statement = normalize_unicode("NFKC", claim)
+                material = normalize_unicode("NFKC", cited)
+                covered.update(e.name for e in instruments if mentions_asset(e.pattern, statement)
+                               and mentions_asset(e.pattern, material))
             cited_ids.update(ids)
+        if any(e.name not in covered for e in instruments):
+            return refusal("报价回答和对应引文未能同时覆盖所问品种。")
         claim_units = {unit for _, unit in quantities(raw)}
         if any(not any(re.fullmatch(r'(?:万亿|亿|万|千)?' + re.escape(asked), unit) or unit.startswith(asked + '/')
                        for unit in claim_units) for asked in requested_units):

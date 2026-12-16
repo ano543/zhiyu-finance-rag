@@ -50,6 +50,7 @@ def check(browser, url, width, height, output):
     answer = page.locator("#detail pre").first
     expect(answer).to_contain_text("沪铜主力收盘价 74520 元/吨")
     expect(answer).to_contain_text("伦铜收盘价 9420 美元/吨")
+    expect(page.locator("#detail pre + p").first).to_contain_text("检索 006、008")
     page.keyboard.press("Escape")
     page.get_by_role("searchbox").fill("")
     page.locator("#run").select_option("baseline")

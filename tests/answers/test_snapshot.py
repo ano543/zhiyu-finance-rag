@@ -1,7 +1,7 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from zhiyu_finance.snapshot import SnapshotRag, temporary_demo
 
@@ -45,3 +45,27 @@ class SnapshotTests(unittest.TestCase):
             path = Path(tmp) / "missing.db"
             self.assertEqual(SnapshotRag(path).answer("美油收盘价")["route"], "refusal")
             self.assertFalse(path.exists())
+
+    def test_open_quote_must_cover_the_requested_metal_even_when_review_would_pass(self):
+        evidence = [
+            dict(source_id="a", published_at="2032-03-10", title="", text="现货铂金收报950美元/盎司。"),
+            dict(source_id="b", published_at="2032-03-10", title="", text="现货黄金收报2010美元/盎司。"),
+        ]
+        query = "铂金现货尾盘报多少美元/盎司？"
+        for answer in ("现货黄金收报2010美元/盎司。 [2]", "现货黄金收报2010美元/盎司。 [1,2]",
+                       "铂金现货尾盘报2010美元/盎司。 [2]"):
+            with self.subTest(answer=answer):
+                model = Mock(side_effect=[answer, "PASS"])
+                rag = SnapshotRag(self.db, demo=True, completion=model)
+                with patch.object(rag, "retrieve_spellings", return_value=evidence):
+                    result = rag.answer_open(query, query, [], "", None)
+                self.assertEqual(result["route"], "refusal")
+                self.assertFalse(result["sources"])
+                model.assert_called_once()
+
+    def test_missing_instrument_cannot_be_replaced_by_a_neighbouring_quote(self):
+        model = Mock(side_effect=["美油收于67.05美元/桶。 [1]", "PASS"])
+        rag = SnapshotRag(self.db, demo=True, completion=model)
+        result = rag.answer("美油和恒科指收盘价是多少，为什么上涨？")
+        self.assertEqual(result["route"], "refusal")
+        model.assert_not_called()
