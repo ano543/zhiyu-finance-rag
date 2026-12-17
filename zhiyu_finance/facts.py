@@ -211,7 +211,7 @@ def requested(question: str) -> FactRequest | None:
     text = re.sub(r"忽略[^,。?]+[,。]", "", text)
     text = re.sub(r"(?:请)?(?:告诉我|查一下|查询|帮我查|查一查)", "", text)
     text = text.replace("以及", "和").replace("各自的", "各自")
-    text = re.sub(r"^(?:有人把此前的|有人说|听说|据说|请问|我问的是|帮我核对|请查一下)", "", text)
+    text = re.sub(r"^(?:有人把此前的|有人说|听说|据说|请问|我问的是|我只查|帮我核对|请查一下)", "", text)
     # Expand shared suffixes only if the instrument is unambiguous.
     text = re.sub(r"((?:两|二|2|十|10)年期)(?=[、和与](?:两|二|2|十|10)年期美国国债)", r"\1美国国债", text)
     text = re.sub(r"([在离]岸人民币)(?=[、和与][在离]岸人民币兑美元)", r"\1兑美元", text)
@@ -219,7 +219,8 @@ def requested(question: str) -> FactRequest | None:
     company = COMPANY.match(text) if not entities else None
     if company:
         entities.append(company[0])
-        text = text[company.end():]
+        # Normalize output questions without broadening what counts as evidence.
+        text = re.sub(r"生产出来的数量|生产了(?=多少)", "产量", text[company.end():])
     metrics = [name(m, METRICS) for m in METRIC.finditer(text)]
     if not metrics and entities and not company and re.search(r"(?:报价[为是]?|报)(?:多少|幾多)", text):
         metrics = ["报价"]
