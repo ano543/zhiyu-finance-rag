@@ -215,6 +215,33 @@ class FactTests(unittest.TestCase):
         self.assertEqual(match_facts("恒指午间点位是多少", [row], [])["facts"][0]["value"], "24000")
         self.assertEqual(match_facts("恆指全日收市報幾多元", [row], [])["route"], "refusal")
 
+    def test_production_questions_keep_sales_separate(self):
+        for question, metric, value, source in [
+            ("我只查远帆科技10月生产出来的数量，产量为多少台？", "产量", "32500", "demo:flash:052"),
+            ("远帆科技10月生产了多少台？", "产量", "32500", "demo:flash:052"),
+            ("远帆科技10月销量是多少台？", "销量", "31200", "demo:flash:053"),
+        ]:
+            with self.subTest(question=question):
+                result = self.rag.answer("2026-11-20 " + question)
+                self.assertEqual(result["route"], "verified_facts")
+                fact, = result["facts"]
+                self.assertEqual((fact["metric"], fact["value"], fact["unit"]), (metric, value, "台"))
+                self.assertEqual([s["source_id"] for s in result["sources"]], [source])
+
+    def test_production_requires_actual_output_for_the_requested_month(self):
+        question = "瑞川汽车3月生产了多少辆？"
+        rows = [dict(id=str(i), market_date="2030-04-02", text=text) for i, text in enumerate([
+            "瑞川汽车3月产能为900辆。", "瑞川汽车3月计划生产800辆。", "瑞川汽车3月销量为700辆。",
+            "瑞川汽车2月产量为600辆。", "华城股份3月产量为500辆。",
+        ])]
+        result = match_facts(question, rows, [])
+        self.assertEqual(result["route"], "refusal")
+        self.assertFalse(result["sources"])
+        rows.append(dict(id="output", market_date="2030-04-02", text="瑞川汽车3月产量为750辆。"))
+        result = match_facts(question, rows, [])
+        self.assertEqual(result["facts"][0]["value"], "750")
+        self.assertEqual([s["source_id"] for s in result["sources"]], ["output"])
+
     def test_specific_output_scope_is_not_company_total(self):
         row = dict(id="m1", market_date="2028-11-12", text="青海矿业上月铜产量为 680 吨。")
         result = match_facts("青海矿业上月铜产量多少吨", [row], [])
