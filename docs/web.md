@@ -7,7 +7,7 @@ python -m pip install ".[web]"
 zhiyu-web
 ```
 
-服务仅监听 [127.0.0.1:8000](http://127.0.0.1:8000)。源码开发时也可以安装 `config/requirements-core.txt` 与 `config/requirements-web.txt`，执行 `python -m zhiyu_finance.web`。命令行离线体验可运行 `python -m zhiyu_finance --demo --lightweight --cli "美油和布油收盘价是多少？"`。
+服务默认监听 [127.0.0.1:8000](http://127.0.0.1:8000)。源码开发时可以安装 `config/requirements-core.txt` 与 `config/requirements-web.txt`，执行 `python -m zhiyu_finance.web`。命令行离线体验可运行 `python -m zhiyu_finance --demo --lightweight --cli "美油和布油收盘价是多少？"`。[开发环境与测试](CONTRIBUTING.md#调试浏览器与接口)
 
 ## 数据和模型
 
@@ -57,6 +57,10 @@ curl -H 'Content-Type: application/json' -d '{"question":"美国11月CPI同比�
 ```
 
 两侧数值保留原文精度和单位。`difference` 是左值减右值后按输出单位表示的十进制字符串，负数表示左侧较低，持平时为 `"0"`。`ref` 指向同一响应中对应的 `sources[].ref`。未计算差值或拒答时数组为空。详见[前值修正与换算](fact-verification.md#宏观发布)。
+
+## 评测中心
+
+网页读取随包分发的 [evaluation.json](../zhiyu_finance/web_assets/evaluation.json)。切换到个人新闻库不会改变这里展示的合成快讯，也不会自动评测个人数据。选择「只读规则」并在「基线错、本版对」中搜索 `F024`，可以对照各版的答案、引用与独立检索排序。要测量自己的代码改动，请按[本地回归步骤](CONTRIBUTING.md#本地回归)另存结果。
 
 ## 浏览器回归
 

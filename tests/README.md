@@ -1,23 +1,28 @@
 # 知域金融问答测试
 
-在仓库根目录用项目的 Python 环境运行。常规回归命令为 `python -m unittest discover -v`。9 项合成库问答用例需要本地 MiniLM，缺模型时会跳过；凭证加密用例中有一项限 Windows。
+先按[开发指南](../docs/CONTRIBUTING.md)准备 Python 3.12 环境，在仓库根目录运行 `python -m unittest discover -v`。检查输出末尾的 `skipped` 和每项跳过原因。以下统计对应 2026-12-17 的版本。
 
 ## 已有回归
 
+Linux 环境发现 **238 项**。只有核心依赖时跳过 19 项，安装 Web 依赖后跳过 10 项，再配置本地 MiniLM 后只跳过 Windows DPAPI 加密测试。[CI 记录](https://github.com/linma922-ganla/zhiyu-finance-rag/actions/runs/49914198175)中的核心和 Web 任务还会复算历史基线。容器任务另行验证 Compose、只读文件系统、非 root 用户与[浏览器操作](../docs/web.md#浏览器回归)。
+
 | 目录 | 用例数 | 验证内容 |
 |---|---:|---|
-| [finance_zh](finance_zh/) | 13 | 96 道中文题的标注、证据隔离、同题分组、评分与报告生成，使用标准库即可运行 |
-| [ingestion](ingestion/) | 45 | 金十同步日期窗口、历史覆盖缺口、重复入库、凭证读写及脱敏、日期与索引覆盖、时间戳偏差 |
-| [retrieval](retrieval/) | 30 | 标题与编号切片、词典别称与集合展开、金融代码匹配、BM25 打分与 RRF 合并排名 |
-| [answers](answers/) | 29 | 日期范围、简报、发布值差、单位、证据不足、固定语料问答，以及错误引用与排行评分 |
+| [finance_zh](finance_zh/) | 15 | 96 道中文题的标注、证据隔离、评分、报告生成与工作台静态数据一致性 |
+| [ingestion](ingestion/) | 50 | 同步窗口、覆盖缺口、凭证脱敏、时间戳和 CSV/JSONL 快照导入 |
+| [retrieval](retrieval/) | 49 | 标题与编号切片、品种别称、跨日召回、BM25、RRF 与字段重排 |
+| [answers](answers/) | 74 | 结构化事实、宏观差值、单位、证据冲突、只读模式与兼容模型接口 |
 | [jin10_pydantic](jin10_pydantic/) | 16 | CPI 问句与快照校验、时间与价格格式、品种和事件范围、行情端点覆盖与冲突、采集重试后的重放与独立核算 |
 | [cpi_workflow](cpi_workflow/) | 5 | LangGraph 并行取证、按品种补查一次、不可恢复的缺口、事件无法确认时提前结束 |
+| [test_robustness.py](test_robustness.py) | 16 | 长问题、异常输入、索引更新和桌面异常恢复 |
+| [test_doctor.py](test_doctor.py) | 4 | 离线诊断、路径隔离与敏感配置保护 |
+| [test_web.py](test_web.py) | 9 | 请求校验、引用、宏观计算、SSE、复盘与静态资源 |
 
 ## 单独运行的评测
 
 | 入口 | 输入与判定 |
 |---|---|
-| `python -m tests.finance_zh.score tests/finance_zh/results/legacy.jsonl` | 复算 96 道中文合成题的实测结果。用 `--html tests/finance_zh/artifacts/report.html` 生成离线报告，可按题型、分区和错因查看答案、引用及快讯原文。[题库与复跑方法](finance_zh/README.md) |
+| `python -m tests.finance_zh.score tests/finance_zh/results/verified.jsonl` | 复算核验版的 96 题记录。换成 `legacy.jsonl` 或 `snapshot.jsonl` 分别复算历史基线或只读版。追加 `--html tests/finance_zh/artifacts/report.html` 生成离线报告。[题库与复跑方法](finance_zh/README.md) |
 | `python -m tests.retrieval.compare` | 用 12 道合成题比较旧排序和 BM25 + RRF，按新闻 ID 和切片位置判断首位、前三、前六命中和 MRR@6。加 `--local` 使用本机 2026-12-01 快照的另一组 12 题。 [脚本](retrieval/compare.py) |
 | `python -m tests.answers.check_answer_quality` | 在临时库中加载固定合成语料。通过正常问答入口，用本地生成模型回答 WTI 收盘价，核对数值、单位、引用切片及是否串用布伦特价格；另问缺行情的钯金，检查拒答。需要配置本地 MiniLM 和 Qwen，断言失败时返回非零退出码。 [脚本](answers/check_answer_quality.py) |
 | `python -m tests.jin10_pydantic.run_live_checks` | 使用本机授权，实查金十日历、分钟线和已同步快讯，并检查异常输入与证据缺口。结果写入本机的 `tests/jin10_pydantic/artifacts/`。运行前需准备本地新闻库和模型。 [实测说明](jin10_pydantic/README.md) |

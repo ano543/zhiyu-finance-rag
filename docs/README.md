@@ -1,6 +1,6 @@
-# 知域金融 RAG
+# 知域金融 RAG 使用与架构
 
-中文 · [English](README.en.md) · [在线体验](https://www.zhihu.com/project/detail/30901) · [提交一道真实问题](https://github.com/linma922-ganla/zhiyu-finance-rag/issues/new?template=question.yml) · [参与贡献](CONTRIBUTING.md)
+[返回项目首页](../README.md) · [English](README.en.md) · [在线体验](https://www.zhihu.com/project/detail/30901) · [提交一道真实问题](https://github.com/linma922-ganla/zhiyu-finance-rag/issues/new?template=question.yml) · [开发指南](CONTRIBUTING.md)
 
 **把财经快讯变成能按日期、品种和口径提问的本地知识库。**
 
@@ -27,7 +27,7 @@
 
 ```sh
 python -m pip install ".[web]"
-zhiyu-doctor --web
+zhiyu-doctor --mode demo --web
 zhiyu-web
 ```
 
@@ -106,26 +106,28 @@ CLI 和桌面界面都会给出文字回答。内部问答结果中的 `sources`
 
 ```mermaid
 flowchart TD
-    A["合成演示语料 / 授权金十快讯"] --> B["本地新闻库 · SQLite"]
-    B --> C["按标题和编号切分事件"]
-    C --> D["MiniLM 编码正文与标题"]
-    D --> E["本地事件索引"]
-
-    Q["用户提问"] --> F{"核对所问日期的覆盖"}
+    Q["浏览器与 FastAPI / CLI / 桌面"] --> T{"问题类型"}
+    T -->|事件复盘| C["核对 CPI 事件和各品种行情端点"]
+    T -->|新闻问答| F{"发布日期有覆盖吗"}
+    A["合成演示 / CSV 与 JSONL / 授权同步"] --> B["SQLite 新闻库"]
     B --> F
-    F -->|日期缺口| N["说明证据缺口"]
-    F -->|覆盖可用| G["按问题类型寻找证据"]
-    E --> G
-    G -->|"发布值、编号、栏目、简报"| H["从证据提取或计算"]
-    G -->|开放式问题| I["词典扩展与混合检索"]
-    I --> J["Qwen 生成候选答案"]
-    J --> K{"核验引用、数值、单位和内容"}
-    K -->|通过| R["输出文字回答"]
-    K -->|未通过| N
+    F -->|否| N["说明证据缺口"]
+    F -->|是| G{"能按规则核实吗"}
+    G -->|可核实| H["提取事实、逐项引用或计算差值"]
+    G -->|已知冲突或缺项| N
+    G -->|未覆盖的问法| M{"运行模式"}
+    M -->|demo 或 snapshot| N
+    M -->|local| L["MiniLM 与词项检索 + 本地 Qwen"]
+    M -->|compatible| I["BM25 检索 + 指定模型服务"]
+    L --> V{"检查引用、主体、单位与模型审核结果"}
+    I --> V
+    V -->|未通过| N
+    V -->|通过| R["回答与依据"]
+    C --> R
     H --> R
 ```
 
-规模较小的本地库用 SQLite 保存新闻、同步记录和索引。嵌入、生成和审核在本机运行。常规问答读取本地数据。同步和显式启用的 CPI 在线复盘会访问金十 MCP。
+上图中的模式名对应 `ZHIYU_WEB_MODE`。浏览器默认用临时合成库。`snapshot` 只读已有快照，`local` 另建事件索引并在本机推理，`compatible` 将开放问题与召回原文交给配置的模型服务。外部地址需显式授权。同步和在线 CPI 复盘会访问金十 MCP。[运行模式与数据边界](web.md#数据和模型)
 
 ## 关键设计
 
@@ -151,7 +153,7 @@ flowchart TD
 
 ### 为什么先认主体再分项
 
-问「沪指」时可用「上证综合指数」等词形找同一个主体。遇到期货或 ETF 等产品限定时，保留问题里的口径。问「贵金属」时按成员找事实，让缺钯金时仍能报出黄金、白银和铂金。合成题核对了这三个品种的 6 条数值事实与相应引用。跨日期评测里，「美油」的简称和口语问法仍串到了布伦特，说明主体口径还会在正式答案里丢失。词典扩展与成员展开各自的收益未做对照，仅经验判断。 [词形扩展](../zhiyu_finance/finance_query.py) · [集合简报](../zhiyu_finance/finance_news.py) · [逐题评测](../tests/answers/results/evidence_legacy.json) · [跨日期评测](../tests/README.md#跨日期答案与问法对照)
+问「沪指」时可用「上证综合指数」等词形找同一个主体。遇到期货或 ETF 等产品限定时，保留问题里的口径。问「贵金属」时按成员找事实，让缺钯金时仍能报出黄金、白银和铂金。合成题核对了这三个品种的 6 条数值事实与相应引用。早期跨日期评测曾将「美油」答成布伦特。目前对可识别的报价分别核对品种、指标和引文，未覆盖的别名仍可能漏检。 [词形扩展](../zhiyu_finance/finance_query.py) · [集合简报](../zhiyu_finance/finance_news.py) · [逐题评测](../tests/answers/results/evidence_legacy.json) · [跨日期评测](../tests/README.md#跨日期答案与问法对照)
 
 ### 为什么可确定的问题先走规则
 
@@ -185,7 +187,7 @@ flowchart TD
 | 验证项 | 范围与结果 |
 |---|---|
 | [中文金融问答 96 题](../tests/finance_zh/README.md) | 60 条合成快讯，覆盖 8 类问题。核验版配合本地 Qwen 通过 96/96，其中 60 题走结构化直答，5 题走开放生成。只读规则通过 91/96。两者均正确拒答 12/12。题库已用于排错，分数仅供回归对照。 |
-| 自动化回归 | 配好本地 MiniLM 后，2026-12-02 的本地工作区通过 140 项，零跳过。覆盖同步、切片、检索、问答、CPI 重放和异常处理。 |
+| 自动化回归 | 2026-12-17 在 Linux、Python 3.12、Web 依赖和本地 MiniLM 环境发现 238 项，237 项通过，跳过 Windows DPAPI 测试。[环境差异与复现](../tests/README.md#已有回归) |
 | 多证据问答 | 3 道合成题、11 条数值事实和 11 个引用全部核对通过。独立检索的 Hit@6 为 2/3，编号题由规则路径完成。 [逐题产物](../tests/answers/results/evidence_legacy.json) |
 | 响应时间 | 13 条合成消息、索引已建好。默认排序的生成式首问 9.86 秒，单并发预热后 20 次查询的 P95 为 1.16 秒。 [环境与样本口径](../tests/README.md#证据数据覆盖与响应速度) |
 
@@ -193,7 +195,7 @@ flowchart TD
 python -m unittest discover -v
 ```
 
-回归测试可离线运行。9 项合成库端到端测试需要本地嵌入模型，模型目录缺失时会跳过。
+安装依赖后，常规回归可离线运行。未安装 Web 依赖或缺少 MiniLM 时，相应测试会跳过。容器和浏览器测试单独执行。[运行浏览器回归](web.md#浏览器回归)
 
 ### 试用 BM25 与 RRF
 
@@ -225,22 +227,23 @@ python -m tests.retrieval.compare --local
 
 ## 快速开始
 
-在 Python 3.12 环境里运行以下两条命令，直接安装 GitHub 上的 v0.1.0 发行包并复盘一次 CPI 公布后的市场变化。包内自带合成快照，无需金十账号或模型权重。 [查看发行版](https://github.com/linma922-ganla/zhiyu-finance-rag/releases/tag/v0.1.0)
+以下命令针对 `main` 的源码。浏览器用户可直接按[首页说明](../README.md#运行演示)启动。仅用命令行时，在仓库根目录用独立的 Python 3.12 环境安装核心依赖，即可体验临时合成库和离线 CPI 复盘。
 
 ```bash
-python -m pip install "https://github.com/linma922-ganla/zhiyu-finance-rag/releases/download/v0.1.0/zhiyu_finance_rag-0.1.0-py3-none-any.whl"
+python -m pip install .
+zhiyu-finance --demo --lightweight --cli "美国11月CPI同比市场预期比前值差多少个基点？"
 zhiyu-finance --demo --cli "2026年11月美国CPI公布后30分钟，现货黄金、美元指数和纳指期货怎么走？"
 ```
 
 安装版把日志和数据库保存在用户目录。Windows 默认使用 `%LOCALAPPDATA%/zhiyu-finance-rag`，Linux 默认使用 `~/.local/share/zhiyu-finance-rag`，也支持 `XDG_DATA_HOME`。使用安装版做全文检索时，安装 `local-models` 可选依赖，将 `ZHIYU_EMBED_DIR` 和 `ZHIYU_GEN_DIR` 指向下载的模型。运行 `zhiyu-build-demo --anchor 2026-11-30` 可生成演示数据库。下面的步骤供源码用户使用。
 
-需要 **Python 3.12**。在独立的 Python 3.12 环境中，从仓库根目录执行。
+### 模型准备
+
+需要本地向量检索或生成时，下面改用仓库的源码入口 `python -m zhiyu_finance`。从仓库根目录安装核心与模型依赖。需要同时调试浏览器时另装 `config/requirements-web.txt`。
 
 ```bash
 python -m pip install -r config/requirements.txt
 ```
-
-### 模型准备
 
 先下载嵌入模型。下面的三个演示问题使用规则和本地证据，可在装好 MiniLM 后直接运行。
 
@@ -326,13 +329,15 @@ python -m zhiyu_finance --ingest sync --days 7
 ## 项目结构
 
 ```text
-zhiyu_finance/  桌面和命令行入口、问答、切片、检索、生成与同步
+zhiyu_finance/  桌面、CLI、FastAPI、核验、切片、检索、生成与同步
+  web_assets/   原生浏览器界面和离线评测结果
+compose.yaml    本地 Web 服务与回环端口配置
 config/         Python 依赖与环境变量模板
 demo/           合成语料与演示库构建脚本
 data/           金融词典、本地新闻库和索引的默认目录
-docs/           README、开发日志与金十接入说明
+docs/           开发指南、核验规则、接口、数据导入、发布和开发日志
 scripts/        Windows 一键启动与定时同步脚本
-tests/          单元、组件及合成库端到端测试
+tests/          单元测试、浏览器回归、安装包检查和中文离线评测
 models/         本机模型权重目录
 logs/           本机运行日志目录
 LICENSES/       许可证与第三方内容归属
@@ -354,7 +359,8 @@ LICENSES/       许可证与第三方内容归属
 | 2026-11-30 | 发布金融版、合成演示和 Windows 启动入口。 [初始发布](https://github.com/linma922-ganla/zhiyu-finance-rag/commit/77dd80c) |
 | 2026-11-30 | 增加界面内金十授权、1 日和 7 日同步与实际覆盖报告。 [同步更新](https://github.com/linma922-ganla/zhiyu-finance-rag/commit/2ee46b5) |
 | 2026-12-01 | 整理 Python 包与仓库目录，统一模块启动方式。 [目录整理](https://github.com/linma922-ganla/zhiyu-finance-rag/commit/a87a324) |
-| 2026-12-02 | 补齐多证据、覆盖率和响应速度测试，加入 15 项健壮性回归。首页展示关键设计的取舍和实际桌面问答动图。 [最新开发记录](DEVLOG.md#桌面问答与异常处理) |
+| 2026-12-02 | 补齐多证据、覆盖率和响应速度测试，加入 15 项健壮性回归。 [桌面问答与异常处理](DEVLOG.md#桌面问答与异常处理) |
+| 2026-12-17 | 增加浏览器工作台、结构化核验、离线回归对比与 CSV/JSONL 导入。 [本地工作台与事实核验](DEVLOG.md#本地工作台与事实核验) |
 
 ## 贡献者
 

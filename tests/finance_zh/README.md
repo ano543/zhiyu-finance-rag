@@ -2,7 +2,7 @@
 
 在 60 条自编快讯上测试 96 道中文问题，其中简体中文 88 道、繁体中文 4 道、粤语 4 道。历史基线严格通过 **58/96（60.42%）**。独立检索前六名找齐了 80 道可答题的全部标准来源，其中仍有 28 道未通过。因此报告分别列出检索排名、最终引用以及回答中的主体和数值。
 
-## 本分支回归实测
+## 工作台回归实测
 
 下列三次运行共享同一份题目、原文和评分程序。这里的排行来自独立检索探针。规则直答可以在探针未找到全套证据时从限定日期内的原文中直接查证。
 
@@ -12,13 +12,13 @@
 | [只读规则](results/snapshot.jsonl) | 18/19 | 73/77 | 91/96 | 5/84 | 12/12 | 100% | 79/84 |
 | [核验版与本地 Qwen](results/verified.jsonl) | 19/19 | 77/77 | 96/96 | 0/84 | 12/12 | 100% | 84/84 |
 
-核验版于 2026-12-17（UTC+8）在 Linux、Python 3.12、PyTorch 2.16.0+cpu、Transformers 5.19.0、Sentence Transformers 6.1.0 上运行。使用本分支的核验逻辑、legacy 排序、paraphrase-multilingual-MiniLM-L12-v2、Qwen2.5-0.5B-Instruct，CPU 计算线程数为 3。共享机器上的耗时不作为性能承诺。
+2026-12-17（UTC+8）在 [`0c267e1`](https://github.com/linma922-ganla/zhiyu-finance-rag/commit/0c267e1) 上复跑只读和本地模型两组。除耗时外，逐题结果与表中保存记录一致。本地模型环境为 Linux、Python 3.12、PyTorch 2.16.0+cpu、Transformers 5.19.0、Sentence Transformers 6.1.0。核验版使用 `legacy` 排序、paraphrase-multilingual-MiniLM-L12-v2 和 Qwen2.5-0.5B-Instruct，CPU 计算线程数为 3。共享机器上的耗时不作为性能承诺。
 
 - 核验版有 60 题结构化核验直答，19 题按宏观发布规则回答，5 题开放生成，12 题拒答。只读版对 F002、F089、F092、F093 和 F099 仍然误拒答。
 - 与 `39ea5fe` 下的已保存结果逐题对照，两种模式均只改变了开发集 F006、F016 的路由、回答和引用。F006 分别核对沪铜主力和伦铜的同日收盘价、各自币种和单位。F016 用唯一公司名称与季度营收原文纠正了问题中的错误金额。[核验边界与反例](../../docs/fact-verification.md#季报简称和纠错)
 - [检索修复](#按品种和日期补全召回)后，两个探针均能在前六名找齐 84 道可答题的标准来源。问答与独立检索分开执行，规则直答仍然可以绕过检索。
 - 题库的开发集与测试分区均用于定位问题、扩展词形和检查修复。**这些分数描述已知样例上的回归表现，不应用来估计真实行情上的准确率或模型独立作答能力。** 无依据风险是评分程序能识别的错误子集。
-- 复算已保存预测可执行 `python -m tests.finance_zh.score tests/finance_zh/results/verified.jsonl`。配好模型后，执行 `python -m tests.finance_zh.run --mode legacy --out new-run.jsonl` 重新推理。保留历史基线文件便于比较。
+- 复算已保存预测可执行 `python -m tests.finance_zh.score tests/finance_zh/results/verified.jsonl`。配好模型后，执行 `python -m tests.finance_zh.run --mode legacy --out tests/finance_zh/artifacts/new-run.jsonl` 重新推理。`--mode legacy` 选择当前代码的默认排序。历史基线文件 `results/legacy.jsonl` 来自旧版代码。
 
 ## 离线查看逐题结果
 
@@ -139,8 +139,8 @@ python -m tests.finance_zh.score legacy-fields.jsonl
 在仓库根目录安装核心依赖，使用新的输出路径运行。脚本以独占模式创建文件，避免覆盖历史预测。
 
 ```sh
-python -m tests.finance_zh.run --mode snapshot --out snapshot.jsonl
-python -m tests.finance_zh.score snapshot.jsonl
+python -m tests.finance_zh.run --mode snapshot --out tests/finance_zh/artifacts/snapshot.jsonl
+python -m tests.finance_zh.score tests/finance_zh/artifacts/snapshot.jsonl
 ```
 
 `snapshot` 使用只读问答管线。结构化查询、公告、编号事件与宏观指标等可走规则，开放问题保守拒答。检索指标在同一批原文上单独运行分词、词形匹配和 BM25 探针，不能将探针的召回率当作回答正确率。`legacy` 和 `bm25_rrf` 仍需要本地模型。开发中已查看测试分区的错误样本，将这套题作为回归集报告，不作为未知数据上的泛化估计。
@@ -149,7 +149,7 @@ python -m tests.finance_zh.score snapshot.jsonl
 
 浏览器工作台的「评测中心」可切换已保存的实验，按分区、题型、题号、词语和失败类型查找案例。点击题目展开原文、回答、引用与召回列表。「基线错、本版对」和「基线对、本版错」均相对于历史 legacy 实验。
 
-[无模型逐题记录](results/snapshot.jsonl) 来自本分支的只读模式。96 题中严格通过 91 题，正确拒答 12/12，误拒答 5/84，BM25 探针 Recall@6 为 100%。在已知问题上开发和回放会高估未知问题上的表现。两种运行方式的生成、检索策略和环境均有区别，不能据此单独归因于某项改动。
+[无模型逐题记录](results/snapshot.jsonl) 来自只读模式。96 题中严格通过 91 题，正确拒答 12/12，误拒答 5/84，BM25 探针 Recall@6 为 100%。在已知问题上开发和回放会高估未知问题上的表现。两种运行方式的生成、检索策略和环境均有区别，不能据此单独归因于某项改动。
 
 使用下列命令从受版本管理的合成预测重新生成页面数据，再校验评分与页面来源。导出器只读取 RUNS 中指定的公开评测记录，不提供上传私人预测的入口。
 

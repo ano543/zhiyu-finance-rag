@@ -2,7 +2,7 @@
 
 `zhiyu-import` 从本地 CSV 或 JSONL 创建独立的 SQLite 快照。读取不需要联网。请只导入自己有权处理的文本，并将原始文件和数据库放在仓库之外。
 
-先按照[工作台安装说明](web.md)安装本分支。下面的 CSV 仅包含虚构数据，保存为 UTF-8 编码的 `news.csv`。
+先按照[工作台安装说明](web.md)安装当前源码。下面的 CSV 仅包含虚构数据，保存为 UTF-8 编码的 `news.csv`。
 
 ```csv
 published_at,title,text,feed
