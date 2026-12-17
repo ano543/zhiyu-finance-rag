@@ -1,6 +1,6 @@
 # 知域金融 RAG 开发与贡献指南
 
-[项目首页](../README.md) · [架构与运行模式](README.md#架构) · [开发日志](DEVLOG.md) · [测试索引](../tests/README.md) · [打包和发布](releasing.md)
+[项目首页](README.md) · [架构与运行模式](README.md#架构) · [开发日志](DEVLOG.md) · [测试索引](../tests/README.md) · [打包和发布](releasing.md)
 
 **有一道财经问题想试？** 按你平时看盘或写晨报的说法提问，再写一句你希望答案交代什么。例如，“昨天美油收多少？”可以补充你关心的是哪一天、哪个合约，以及要收盘价还是结算价。如果知域已经给过答案，附上答错的那一句和它引用的品种，其他人就能复查。[提交一道真实问题](https://github.com/linma922-ganla/zhiyu-finance-rag/issues/new?template=question.yml)
 

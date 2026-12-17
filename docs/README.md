@@ -1,11 +1,12 @@
-# 知域金融 RAG 使用与架构
+# 知域金融 RAG
 
-[返回项目首页](../README.md) · [English](README.en.md) · [在线体验](https://www.zhihu.com/project/detail/30901) · [提交一道真实问题](https://github.com/linma922-ganla/zhiyu-finance-rag/issues/new?template=question.yml) · [开发指南](CONTRIBUTING.md)
+中文 · [English](README.en.md) · [在线体验](https://www.zhihu.com/project/detail/30901) · [提交一道真实问题](https://github.com/linma922-ganla/zhiyu-finance-rag/issues/new?template=question.yml) · [参与贡献](CONTRIBUTING.md) · [快速体验](quickstart.md)
 
 **把财经快讯变成能按日期、品种和口径提问的本地知识库。**
 
 问一句「贵金属最近行情怎么样」→ 确认新闻覆盖日期 → 分别查黄金、白银、铂金和钯金 → 汇总查到的事实，标出缺少证据的品种。
 
+[![回归测试](https://github.com/linma922-ganla/zhiyu-finance-rag/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/linma922-ganla/zhiyu-finance-rag/actions/workflows/ci.yml)
 [![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)](#快速开始)
 [![SQLite 本地存储](https://img.shields.io/badge/SQLite-local-003B57?logo=sqlite&logoColor=white)](#架构)
 [![MiniLM 嵌入模型](https://img.shields.io/badge/MiniLM-embedding-176B87)](#模型准备)
@@ -13,30 +14,9 @@
 [![Tkinter 桌面界面](https://img.shields.io/badge/GUI-Tkinter-385D8A)](#建库并提问)
 [![Apache-2.0 许可证](https://img.shields.io/badge/License-Apache--2.0-2E7D32)](../LICENSES/Apache-2.0.txt)
 
-[演示](#演示) · [知乎实践笔记](#知乎实践笔记) · [架构](#架构) · [关键设计](#关键设计) · [待优化清单](#待优化清单) · [验证结果](#验证结果) · [快速开始](#快速开始) · [CPI 事件复盘](#cpi-事件复盘) · [接入金十](#接入金十) · [项目结构](#项目结构) · [开发日志](DEVLOG.md)
+[演示](#演示) · [浏览器工作台](#浏览器问答与复盘) · [知乎实践笔记](#知乎实践笔记) · [架构](#架构) · [关键设计](#关键设计) · [待优化清单](#待优化清单) · [验证结果](#验证结果) · [快速开始](#快速开始) · [CPI 事件复盘](#cpi-事件复盘) · [接入金十](#接入金十) · [项目结构](#项目结构) · [开发日志](DEVLOG.md)
 
 ## 演示
-
-### 浏览器问答与复盘
-
-![知域金融浏览器工作台，展示两种原油的收盘价、涨跌幅与原文](../demo/screenshots/web-workbench.png)
-
-在仓库根目录执行 `docker compose up --build -d --wait`，打开 [本地工作台](http://127.0.0.1:8000)。默认使用合成语料，无需模型、金十账号或 API 密钥。[容器配置与只读挂载](web.md#docker-compose)
-
-已有 Python 3.12 时也可直接启动。
-
-```sh
-python -m pip install ".[web]"
-zhiyu-doctor --mode demo --web
-zhiyu-web
-```
-
-- 点击报价卡片右上角的数字，可以核实该数值对应的原句、发布日期和品种。价差在页面上按两条同日收盘价计算。
-- 在「事件复盘」查看 CPI 公布前后的黄金和美元指数端点，纳指期货缺少行情时单列缺口。
-- 在「评测中心」查看 [96 题回归结果](../tests/finance_zh/README.md)。选中「基线错、本版对」，搜索 F024，展开美油和布油被混淆的原始案例。
-- 在「数据概览」选择新闻发布日期，或新建问答输入「布伦特原油日内最低价是多少？」查看拒答。
-
-[运行模式与 FastAPI](web.md) · [导入个人 CSV 或 JSONL](import.md) · [结构化事实核验](fact-verification.md) · [软件包发布](releasing.md)
 
 ### 桌面问答动图
 
@@ -86,6 +66,39 @@ CLI 和桌面界面都会给出文字回答。内部问答结果中的 `sources`
 
 </details>
 
+### 浏览器问答与复盘
+
+![知域金融浏览器工作台，展示两种原油的收盘价、涨跌幅与原文](../demo/screenshots/web-workbench.png)
+
+> 美油和布油的收盘价与涨跌幅是多少？
+
+桌面演示里只问了美油。再加上布油，怎么确认两个价格没有张冠李戴？点击两张报价卡片上的引用，分别能看到 WTI 收报 67.05 美元/桶、布伦特收报 71.20 美元/桶的原句。页面用这两条同日收盘记录算出价差 4.15 美元/桶。
+
+工作台和桌面演示共用 13 条合成新闻。默认浏览器模式无需模型、金十账号或 API 密钥。首次构建需要联网。
+
+```sh
+git clone https://github.com/linma922-ganla/zhiyu-finance-rag.git
+cd zhiyu-finance-rag
+docker compose up --build -d --wait
+```
+
+打开 [本地工作台](http://127.0.0.1:8000)，用 `docker compose down` 停止服务。[容器配置与只读挂载](web.md#docker-compose)
+
+也可以在仓库根目录用独立的 Python 3.12 环境启动。
+
+```sh
+python -m pip install ".[web]"
+zhiyu-doctor --mode demo --web
+zhiyu-web
+```
+
+- 问「美国11月CPI同比市场预期比前值差多少个基点？」这次用市场预期 3.20% 减去前值 3.00%，得到 20 个基点。点击算式旁的编号，可以核对计算用的两个数。
+- 在「事件复盘」查看 CPI 公布前后的黄金和美元指数端点，纳指期货缺少行情时单列缺口。
+- 在「评测中心」查看 [96 题回归结果](../tests/finance_zh/README.md)。选中「基线错、本版对」，搜索 F024，展开美油和布油被混淆的原始案例。
+- 问「布伦特原油日内最低价是多少？」这里有收盘价，却没有日内最低价。系统会指出缺少哪项证据。
+
+[运行模式与 FastAPI](web.md) · [导入个人 CSV 或 JSONL](import.md) · [结构化事实核验](fact-verification.md) · [软件包发布](releasing.md)
+
 ## 知乎实践笔记
 
 - [LLM RAG 值得做吗？](https://www.zhihu.com/question/2818756749/answer/2111518042656133902) 用一张笔记本显卡和 50 道 HotpotQA 题，比较重排前后模型拿到的证据。
@@ -103,6 +116,34 @@ CLI 和桌面界面都会给出文字回答。内部问答结果中的 `sources`
 | 问了一个日期，找回来的都是相邻日期的消息 | 先检查本地库的日期覆盖。指定日期无记录或指定范围有缺口时，直接说明原因。 |
 
 ## 架构
+
+下面是本地模型模式下，从建库到生成答案的过程。
+
+```mermaid
+flowchart TD
+    A["合成演示语料 / 授权金十快讯"] --> B["本地新闻库 · SQLite"]
+    B --> C["按标题和编号切分事件"]
+    C --> D["MiniLM 编码正文与标题"]
+    D --> E["本地事件索引"]
+
+    Q["用户提问"] --> F{"核对所问日期的覆盖"}
+    B --> F
+    F -->|日期缺口| N["说明证据缺口"]
+    F -->|覆盖可用| G["按问题类型寻找证据"]
+    E --> G
+    G -->|"发布值、编号、栏目、简报"| H["从证据提取或计算"]
+    G -->|开放式问题| I["词典扩展与混合检索"]
+    I --> J["Qwen 生成候选答案"]
+    J --> K{"核验引用、数值、单位和内容"}
+    K -->|通过| R["输出文字回答"]
+    K -->|未通过| N
+    H --> R
+```
+
+规模较小的本地库用 SQLite 保存新闻、同步记录和索引。嵌入、生成和审核在本机运行。常规问答读取本地数据。同步和显式启用的 CPI 在线复盘会访问金十 MCP。
+
+<details>
+<summary>展开浏览器工作台的四种运行模式与问答流程</summary>
 
 ```mermaid
 flowchart TD
@@ -129,6 +170,8 @@ flowchart TD
 
 上图中的模式名对应 `ZHIYU_WEB_MODE`。浏览器默认用临时合成库。`snapshot` 只读已有快照，`local` 另建事件索引并在本机推理，`compatible` 将开放问题与召回原文交给配置的模型服务。外部地址需显式授权。同步和在线 CPI 复盘会访问金十 MCP。[运行模式与数据边界](web.md#数据和模型)
 
+</details>
+
 ## 关键设计
 
 知域把财经问答中的三类错误分别处理。检索阶段确认**日期和品种**，规则或生成阶段确认**指标和单位**，证据核验阶段决定**回答全部、回答部分，还是说明缺口**。下面列出各环节的取舍、能复跑的结果和已知错例。
@@ -153,7 +196,9 @@ flowchart TD
 
 ### 为什么先认主体再分项
 
-问「沪指」时可用「上证综合指数」等词形找同一个主体。遇到期货或 ETF 等产品限定时，保留问题里的口径。问「贵金属」时按成员找事实，让缺钯金时仍能报出黄金、白银和铂金。合成题核对了这三个品种的 6 条数值事实与相应引用。早期跨日期评测曾将「美油」答成布伦特。目前对可识别的报价分别核对品种、指标和引文，未覆盖的别名仍可能漏检。 [词形扩展](../zhiyu_finance/finance_query.py) · [集合简报](../zhiyu_finance/finance_news.py) · [逐题评测](../tests/answers/results/evidence_legacy.json) · [跨日期评测](../tests/README.md#跨日期答案与问法对照)
+问「沪指」时可用「上证综合指数」等词形找同一个主体。遇到期货或 ETF 等产品限定时，保留问题里的口径。问「贵金属」时按成员找事实，让缺钯金时仍能报出黄金、白银和铂金。合成题核对了这三个品种的 6 条数值事实与相应引用。早期跨日期评测里，「美油」的简称和口语问法仍串到了布伦特，说明主体口径还会在正式答案里丢失。词典扩展与成员展开各自的收益未做对照，仅经验判断。 [词形扩展](../zhiyu_finance/finance_query.py) · [集合简报](../zhiyu_finance/finance_news.py) · [逐题评测](../tests/answers/results/evidence_legacy.json) · [跨日期评测](../tests/README.md#跨日期答案与问法对照)
+
+后来在另一组问答里，`F024` 同时问美油和布油。现在分别核对两条原文中的主体、日期、收盘价和单位。只给布伦特的快讯时，不能用它回答 WTI。换个没有收录的别称，仍可能找不到对应的品种。[逐题对照](../tests/finance_zh/README.md#评测中心) · [核验边界](fact-verification.md)
 
 ### 为什么可确定的问题先走规则
 
@@ -184,9 +229,28 @@ flowchart TD
 
 ## 验证结果
 
+### 同一组问题，哪些能直接核实？
+
+[中文金融问答评测](../tests/finance_zh/README.md)另用 60 条自编快讯，包含 84 道可答题和 12 道缺证据题，覆盖 8 类问题。逐题核对引用、主体、数值与单位，可以分清哪些题没找到材料，哪些题找到了却答错了。
+
+| 运行方式 | 严格通过 | 可答题引用完全匹配 | 正确拒答 |
+| --- | ---: | ---: | ---: |
+| 历史基线 | 58/96 | 60/84 | 6/12 |
+| 只读规则 | 91/96 | 79/84 | 12/12 |
+| 结构化核验与本地 Qwen | 96/96 | 84/84 | 12/12 |
+
+核验版有 60 题按结构化事实回答，19 题按发布规则回答，5 题调用本地 Qwen，12 题拒答。只读版有 5 道可答题被拒答。开发中用过这些题来排查问题，**分数只反映已知样例上的回归表现**，真实新闻上的准确率还要用独立题集验证。
+
+在仓库根目录执行下面的命令，可用 Python 3.12 标准库复算核验版的已保存答案。要观察改动后的实际表现，请[重新运行问答](../tests/finance_zh/README.md#重跑问答)。
+
+```sh
+python -m tests.finance_zh.score tests/finance_zh/results/verified.jsonl
+```
+
+### 回归测试与性能记录
+
 | 验证项 | 范围与结果 |
 |---|---|
-| [中文金融问答 96 题](../tests/finance_zh/README.md) | 60 条合成快讯，覆盖 8 类问题。核验版配合本地 Qwen 通过 96/96，其中 60 题走结构化直答，5 题走开放生成。只读规则通过 91/96。两者均正确拒答 12/12。题库已用于排错，分数仅供回归对照。 |
 | 自动化回归 | 2026-12-17 在 Linux、Python 3.12、Web 依赖和本地 MiniLM 环境发现 238 项，237 项通过，跳过 Windows DPAPI 测试。[环境差异与复现](../tests/README.md#已有回归) |
 | 多证据问答 | 3 道合成题、11 条数值事实和 11 个引用全部核对通过。独立检索的 Hit@6 为 2/3，编号题由规则路径完成。 [逐题产物](../tests/answers/results/evidence_legacy.json) |
 | 响应时间 | 13 条合成消息、索引已建好。默认排序的生成式首问 9.86 秒，单并发预热后 20 次查询的 P95 为 1.16 秒。 [环境与样本口径](../tests/README.md#证据数据覆盖与响应速度) |
@@ -227,7 +291,7 @@ python -m tests.retrieval.compare --local
 
 ## 快速开始
 
-以下命令针对 `main` 的源码。浏览器用户可直接按[首页说明](../README.md#运行演示)启动。仅用命令行时，在仓库根目录用独立的 Python 3.12 环境安装核心依赖，即可体验临时合成库和离线 CPI 复盘。
+以下命令针对 `main` 的源码。浏览器用户可直接按[工作台演示](#浏览器问答与复盘)启动。仅用命令行时，在仓库根目录用独立的 Python 3.12 环境安装核心依赖，即可体验临时合成库和离线 CPI 复盘。
 
 ```bash
 python -m pip install .
@@ -236,6 +300,18 @@ zhiyu-finance --demo --cli "2026年11月美国CPI公布后30分钟，现货黄�
 ```
 
 安装版把日志和数据库保存在用户目录。Windows 默认使用 `%LOCALAPPDATA%/zhiyu-finance-rag`，Linux 默认使用 `~/.local/share/zhiyu-finance-rag`，也支持 `XDG_DATA_HOME`。使用安装版做全文检索时，安装 `local-models` 可选依赖，将 `ZHIYU_EMBED_DIR` 和 `ZHIYU_GEN_DIR` 指向下载的模型。运行 `zhiyu-build-demo --anchor 2026-11-30` 可生成演示数据库。下面的步骤供源码用户使用。
+
+<details>
+<summary>使用历史发行包 v0.1.0 复现 CPI 事件</summary>
+
+这是早期发布的 [GitHub 发行包](https://github.com/linma922-ganla/zhiyu-finance-rag/releases/tag/v0.1.0)。要复现当时的演示，可在单独的 Python 3.12 环境里执行以下两条命令。浏览器工作台和 `--lightweight` 需要使用当前源码。
+
+```bash
+python -m pip install "https://github.com/linma922-ganla/zhiyu-finance-rag/releases/download/v0.1.0/zhiyu_finance_rag-0.1.0-py3-none-any.whl"
+zhiyu-finance --demo --cli "2026年11月美国CPI公布后30分钟，现货黄金、美元指数和纳指期货怎么走？"
+```
+
+</details>
 
 ### 模型准备
 
@@ -345,6 +421,7 @@ LICENSES/       许可证与第三方内容归属
 
 ## 已知限制
 
+- **服务与数据边界。** 浏览器工作台默认只监听本机回环地址，没有登录鉴权。私有快照请保存在仓库外。显式启用远程模型会将问题、召回原文和候选回答发给指定服务。[配置与数据去向](web.md#可选的兼容模型接口)
 - **数据回溯取决于上游。** 金十列表接口有回溯边界，请求 7 天可能只得到较短的区间。当天结果以同步时刻的快照为准。
 - **查询受本地覆盖约束。** 系统只能基于已有快讯回答，无法保证穷举某天的全部新闻。
 - **开放式问答受模型和证据约束。** 默认生成模型为 0.5B，复杂推理可能漏掉条件或细节。审核针对给定证据执行。
@@ -359,7 +436,7 @@ LICENSES/       许可证与第三方内容归属
 | 2026-11-30 | 发布金融版、合成演示和 Windows 启动入口。 [初始发布](https://github.com/linma922-ganla/zhiyu-finance-rag/commit/77dd80c) |
 | 2026-11-30 | 增加界面内金十授权、1 日和 7 日同步与实际覆盖报告。 [同步更新](https://github.com/linma922-ganla/zhiyu-finance-rag/commit/2ee46b5) |
 | 2026-12-01 | 整理 Python 包与仓库目录，统一模块启动方式。 [目录整理](https://github.com/linma922-ganla/zhiyu-finance-rag/commit/a87a324) |
-| 2026-12-02 | 补齐多证据、覆盖率和响应速度测试，加入 15 项健壮性回归。 [桌面问答与异常处理](DEVLOG.md#桌面问答与异常处理) |
+| 2026-12-02 | 补齐多证据、覆盖率和响应速度测试，加入 15 项健壮性回归。首页展示关键设计的取舍和实际桌面问答动图。 [桌面问答与异常处理](DEVLOG.md#桌面问答与异常处理) |
 | 2026-12-17 | 增加浏览器工作台、结构化核验、离线回归对比与 CSV/JSONL 导入。 [本地工作台与事实核验](DEVLOG.md#本地工作台与事实核验) |
 
 ## 贡献者

@@ -1,14 +1,14 @@
-# 知域金融 RAG
+# 知域金融 RAG 快速体验
 
-[English](docs/README.en.md) · [使用与架构](docs/README.md) · [开发指南](docs/CONTRIBUTING.md) · [评测报告](tests/finance_zh/README.md) · [开发日志](docs/DEVLOG.md)
+[English](README.en.md) · [项目首页](README.md) · [开发指南](CONTRIBUTING.md) · [评测报告](../tests/finance_zh/README.md) · [开发日志](DEVLOG.md)
 
 [![回归测试](https://github.com/linma922-ganla/zhiyu-finance-rag/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/linma922-ganla/zhiyu-finance-rag/actions/workflows/ci.yml)
-[![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)](pyproject.toml)
-[![License Apache 2.0](https://img.shields.io/badge/code-Apache--2.0-blue)](LICENSE)
+[![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)](../pyproject.toml)
+[![License Apache 2.0](https://img.shields.io/badge/code-Apache--2.0-blue)](../LICENSE)
 
 用中文询问本地财经快讯，按日期、品种和指标核对答案。点击引用可以读到原文和发布时间，比较宏观数据时还能查看计算用的两个字段。缺少证据时，知域会指出缺了哪一项。
 
-![浏览器工作台并排显示 WTI 与布伦特收盘价、价差及两条快讯原文](demo/screenshots/web-workbench.png)
+![浏览器工作台并排显示 WTI 与布伦特收盘价、价差及两条快讯原文](../demo/screenshots/web-workbench.png)
 
 ## 运行演示
 
@@ -41,10 +41,10 @@ zhiyu-web
 
 | 目标 | 入口 |
 | --- | --- |
-| 本地导入 CSV 或 JSONL | [生成独立 SQLite 快照](docs/import.md)，用 `snapshot` 模式只读查询 |
-| 在应用中调用问答 | [FastAPI 与 SSE](docs/web.md#http-接口) 提供 `POST /api/ask`、`POST /api/ask/stream` 和 [OpenAPI 契约](http://127.0.0.1:8000/openapi.json) |
-| 让模型处理开放问题 | 配置 [MiniLM 与本地 Qwen](docs/README.md#模型准备)，或接入[兼容模型服务](docs/web.md#可选的兼容模型接口) |
-| 查询授权行情 | 参考[金十配置](docs/jin10-setup.md)与 [CPI 复盘](docs/README.md#cpi-事件复盘) |
+| 本地导入 CSV 或 JSONL | [生成独立 SQLite 快照](import.md)，用 `snapshot` 模式只读查询 |
+| 在应用中调用问答 | [FastAPI 与 SSE](web.md#http-接口) 提供 `POST /api/ask`、`POST /api/ask/stream` 和 [OpenAPI 契约](http://127.0.0.1:8000/openapi.json) |
+| 让模型处理开放问题 | 配置 [MiniLM 与本地 Qwen](README.md#模型准备)，或接入[兼容模型服务](web.md#可选的兼容模型接口) |
+| 查询授权行情 | 参考[金十配置](jin10-setup.md)与 [CPI 复盘](README.md#cpi-事件复盘) |
 
 Web 服务默认绑定本机回环地址，没有登录鉴权。私有数据请放在仓库之外。启用外部模型会把问题和召回的原文发送给指定服务，请先确认传输权限。
 
@@ -60,6 +60,6 @@ Web 服务默认绑定本机回环地址，没有登录鉴权。私有数据请�
 
 **这是已知样例的回归结果。** 题库使用另一组 60 条合成快讯，开发中已查看各分区的错例。核验版有 60 题按结构化事实回答，19 题按发布规则回答，5 题调用生成模型，12 题拒答。这组结果不能推断真实市场上的准确率。演示内容不构成投资建议。
 
-[核验规则与边界](docs/fact-verification.md) · [复算或重跑评测](tests/finance_zh/README.md) · [测试索引](tests/README.md) · [提交一道问题](https://github.com/linma922-ganla/zhiyu-finance-rag/issues/new?template=question.yml)
+[核验规则与边界](fact-verification.md) · [复算或重跑评测](../tests/finance_zh/README.md) · [测试索引](../tests/README.md) · [提交一道问题](https://github.com/linma922-ganla/zhiyu-finance-rag/issues/new?template=question.yml)
 
-感谢 [@leolin6657](https://github.com/leolin6657) 贡献中文金融评测集、逐题记录与离线报告。代码及自编演示语料采用 [Apache-2.0](LICENSE)，金融词典另按 [CC BY-SA 4.0 与来源署名说明](LICENSES/NOTICE) 使用。
+感谢 [@leolin6657](https://github.com/leolin6657) 贡献中文金融评测集、逐题记录与离线报告。代码及自编演示语料采用 [Apache-2.0](../LICENSE)，金融词典另按 [CC BY-SA 4.0 与来源署名说明](../LICENSES/NOTICE) 使用。
