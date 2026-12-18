@@ -185,6 +185,50 @@ class FactTests(unittest.TestCase):
                          "远帆科技本季净利润真有6.1亿元吗？请只列远帆实际营收。"):
             self.assertIsNone(match_facts(question, rows[:3], ["2030-11-20"]), question)
 
+    def test_written_report_year_does_not_prove_the_quarter_has_ended(self):
+        for published in ("2025-11-20", "2026-04-10", "2026-09-30", "2026-10-32"):
+            row = dict(id="early", market_date=published, text="远帆科技2026年第三季度净利润为5.8亿元。")
+            for period in ("本季", "本年第三季度", "2026年第三季度", "季度"):
+                with self.subTest(published=published, period=period):
+                    result = match_facts(f"远帆科技{period}净利润多少亿元？", [row], [published])
+                    self.assertEqual(result["route"], "refusal")
+                    self.assertFalse(result["sources"])
+        row = dict(id="closed", market_date="2026-10-01", text="远帆科技2026年第三季度净利润为5.8亿元。")
+        result = match_facts("远帆科技本年第三季度净利润多少亿元？", [row], ["2026-10-01"])
+        self.assertEqual(result["facts"][0]["source_id"], "closed")
+
+    def test_this_quarter_accepts_a_unique_explicit_prior_year_disclosure(self):
+        row = dict(id="annual", market_date="2027-02-20", text="远帆科技2026年第四季度净利润为5.8亿元。")
+        for days in ([], ["2027-02-20"]):
+            with self.subTest(days=days):
+                result = match_facts("远帆科技本季净利润多少亿元？", [row], days)
+                self.assertEqual(result["route"], "verified_facts")
+                self.assertIn("2026年第四季度", result["answer"])
+                self.assertNotIn("年份按发布日期", result["answer"])
+                self.assertEqual([s["source_id"] for s in result["sources"]], ["annual"])
+        for question, text in [
+            ("远帆科技本年第四季度净利润多少亿元？", row["text"]),
+            ("远帆科技本季净利润多少亿元？", "远帆科技第四季度净利润为5.8亿元。"),
+        ]:
+            result = match_facts(question, [dict(row, text=text)], ["2027-02-20"])
+            self.assertEqual(result["route"], "refusal")
+            self.assertFalse(result["sources"])
+
+    def test_this_quarter_does_not_discard_ambiguous_periods(self):
+        first = dict(id="current", market_date="2026-11-20", text="远帆科技第三季度净利润为5.8亿元。")
+        for other in ("2025年第三季度", "第四季度"):
+            with self.subTest(other=other):
+                second = dict(first, id="other", text=f"远帆科技{other}净利润为4.6亿元。")
+                result = match_facts("远帆科技本季净利润多少亿元？", [first, second], ["2026-11-20"])
+                self.assertEqual(result["route"], "refusal")
+                self.assertFalse(result["sources"])
+
+    def test_numeric_quarter_keeps_the_written_year_as_evidence(self):
+        row = dict(id="q3", market_date="2026-11-20", text="远帆科技2026年第3季度净利润为5.8亿元。")
+        result = match_facts("远帆科技本季净利润多少亿元？", [row], ["2026-11-20"])
+        self.assertIn("2026年第三季度", result["answer"])
+        self.assertNotIn("年份按发布日期", result["answer"])
+
     def test_source_itself_must_use_an_appropriate_unit(self):
         samples = [
             ("明华季度净利润多少？", "明华科技第三季度净利润为34%。"),
