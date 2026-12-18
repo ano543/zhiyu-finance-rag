@@ -190,6 +190,7 @@ class FactRequest(NamedTuple):
     scope: str
     unit: str
     basis: str
+    conflicting_units: bool = False
 
     def matches_dimensions(self, fact: Fact) -> bool:
         metric_ok = fact.metric in self.metrics or ("报价" in self.metrics and fact.metric in QUOTE_METRICS)
@@ -198,7 +199,7 @@ class FactRequest(NamedTuple):
         return fact.entity in self.entities and metric_ok and period_ok and fact.scope == self.scope
 
     def accepts_unit(self, unit: str) -> bool:
-        if self.basis and not unit.endswith("/" + self.basis):
+        if self.conflicting_units or (self.basis and not unit.endswith("/" + self.basis)):
             return False
         return not self.unit or bool(re.fullmatch(
             r"(?:万亿|亿|万|千)?" + re.escape(self.unit) + r"(?:/[^/]+)?", unit
@@ -221,6 +222,9 @@ def requested(question: str) -> FactRequest | None:
         entities.append(company[0])
         # Normalize output questions without broadening what counts as evidence.
         text = re.sub(r"生产出来的数量|生产了(?=多少)", "产量", text[company.end():])
+        if "卖了多少钱" in text:
+            return None
+        text = re.sub(r"卖了(?=多少)", "销量", text)
     metrics = [name(m, METRICS) for m in METRIC.finditer(text)]
     if not metrics and entities and not company and re.search(r"(?:报价[为是]?|报)(?:多少|幾多)", text):
         metrics = ["报价"]
@@ -231,7 +235,7 @@ def requested(question: str) -> FactRequest | None:
     if len(periods) > 1 or len(scopes) > 1:
         return None
     text = PERIOD.sub("", SCOPE.sub("", text)).replace("点位", "")
-    currency = re.search(r"(?:多少|几多|幾多)(" + UNIT + ")", text)
+    units = re.findall(r"(?:多少|几多|幾多)(" + UNIT + ")", text)
     explicit = re.search(r"(?:美元|元)/(?:吨|桶|盎司|股)", text)
     basis = re.search(r"[每一/](桶|盎司|吨|股)", text)
     # Leading or embedded suggested prices are never evidence.
@@ -244,7 +248,8 @@ def requested(question: str) -> FactRequest | None:
         return None
     return FactRequest(list(dict.fromkeys(entities)), list(dict.fromkeys(metrics)),
                        periods[0] if periods else "", scopes[0] if scopes else "",
-                       currency[1] if currency else explicit[0] if explicit else "", basis[1] if basis else "")
+                       units[0] if units else explicit[0] if explicit else "", basis[1] if basis else "",
+                       conflicting_units=len(set(units)) > 1)
 
 
 def quarterly_request(question: str, articles: list[dict]) -> FactRequest | None:
@@ -278,7 +283,10 @@ def match_facts(question: str, articles: list[dict], days: list[str]) -> dict | 
             return None
         if len(request.entities) != 1:
             return fail("无法唯一确认公司简称，请提供完整公司名称。")
-    entities, metrics, period, scope, _, _ = request
+    # The lookup has a single shared unit, so never silently discard a second one.
+    if request.conflicting_units:
+        return fail("提问中有不同的单位，请确认单位或分开提问。")
+    entities, metrics, period, scope, *_ = request
     # Keep conflicting units in the evidence set until after the ambiguity check.
     candidates = [(fact, row) for row in articles for fact in extract(row["text"])
                   if request.matches_dimensions(fact)]
