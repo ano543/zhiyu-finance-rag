@@ -228,6 +228,26 @@ class FactTests(unittest.TestCase):
                 self.assertEqual((fact["metric"], fact["value"], fact["unit"]), (metric, value, "台"))
                 self.assertEqual([s["source_id"] for s in result["sources"]], [source])
 
+    def test_production_and_sales_require_both_sources(self):
+        question = "远帆科技10月生产了多少台，卖了多少台？"
+        result = self.rag.answer("2026-11-20 " + question)
+        self.assertEqual(result["route"], "verified_facts")
+        self.assertEqual([(f["metric"], f["value"], f["unit"], f["ref"]) for f in result["facts"]],
+                         [("产量", "32500", "台", 1), ("销量", "31200", "台", 2)])
+        self.assertEqual([s["source_id"] for s in result["sources"]], ["demo:flash:052", "demo:flash:053"])
+        self.assertIsNone(match_facts("远帆科技10月生产了多少台，卖了多少钱？", [], []))
+        for source in result["sources"]:
+            row = dict(id=source["source_id"], market_date="2026-11-20", text=source["text"])
+            partial = match_facts(question, [row], [])
+            self.assertEqual(partial["route"], "refusal")
+            self.assertFalse(partial["sources"])
+
+    def test_production_and_sales_reject_conflicting_units(self):
+        result = self.rag.answer("2026-11-20 远帆科技10月生产了多少台，销量为多少吨？")
+        self.assertEqual(result["route"], "refusal")
+        self.assertIn("单位", result["answer"])
+        self.assertFalse(result["sources"])
+
     def test_production_requires_actual_output_for_the_requested_month(self):
         question = "瑞川汽车3月生产了多少辆？"
         rows = [dict(id=str(i), market_date="2030-04-02", text=text) for i, text in enumerate([
