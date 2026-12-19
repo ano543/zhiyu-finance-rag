@@ -363,6 +363,37 @@ class FactTests(unittest.TestCase):
         self.assertIn("单位", result["answer"])
         self.assertFalse(result["sources"])
 
+    def test_volume_units_outside_the_question_word_are_checked(self):
+        for question in (
+            "远帆科技10月生产了多少台，销量按吨是多少？",
+            "远帆科技10月生产了多少台，销量为多少，单位是吨？",
+            "远帆科技10月生产了多少台，销量是31200吨吗？",
+            "远帆科技10月销量按吨是多少？",
+        ):
+            with self.subTest(question=question):
+                result = self.rag.answer("2026-11-20 " + question)
+                self.assertEqual(result["route"], "refusal")
+                self.assertIn("单位", result["answer"])
+                self.assertFalse(result["sources"])
+        ok = self.rag.answer("2026-11-20 远帆科技10月生产了多少台，销量按台是多少？")
+        self.assertEqual([f["value"] for f in ok["facts"]], ["32500", "31200"])
+
+    def test_production_and_sales_check_source_units_without_a_requested_unit(self):
+        rows = [dict(id="p", market_date="2030-04-02", text="瑞川汽车3月产量为750辆。"),
+                dict(id="s", market_date="2030-04-02", text="瑞川汽车3月销量为700吨。")]
+        for question in ("瑞川汽车3月生产了多少，卖了多少？", "瑞川汽车3月销量和产量各是多少？"):
+            with self.subTest(question=question):
+                result = match_facts(question, rows, [])
+                self.assertEqual(result["route"], "refusal")
+                self.assertIn("单位", result["answer"])
+                self.assertFalse(result["sources"])
+        # A different metric must not prevent a single verified lookup.
+        single = match_facts("瑞川汽车3月产量是多少？", rows, [])
+        self.assertEqual([f["source_id"] for f in single["facts"]], ["p"])
+        rows[1]["text"] = "瑞川汽车3月销量为700辆。"
+        pair = match_facts("瑞川汽车3月生产了多少，卖了多少？", rows, [])
+        self.assertEqual([f["value"] for f in pair["facts"]], ["750", "700"])
+
     def test_production_requires_actual_output_for_the_requested_month(self):
         question = "瑞川汽车3月生产了多少辆？"
         rows = [dict(id=str(i), market_date="2030-04-02", text=text) for i, text in enumerate([

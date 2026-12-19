@@ -55,6 +55,7 @@ PERIOD = re.compile(r"(?:\d{4}年)?(?:\d{1,2}月|第[一二三四1-4]季度|上�
 SCOPE = re.compile(r"海外|国内|境外|境内|全球|出口|黄金|白银|原油|铜|煤炭")
 COMPANY_SUFFIX = r"(?:科技|股份|电子|矿业|集团|汽车|银行|公司)"
 COMPANY = re.compile(r"[\u4e00-\u9fffA-Za-z]{2,12}?" + COMPANY_SUFFIX)
+VOLUME_METRICS = {"产量", "销量"}
 QUOTE_METRICS = {"开盘价", "早盘报价", "午间报价", "盘中报价", "收盘价"}
 QUARTER = r"(?:\d{4}年)?第[一二三四1-4]季度"
 QUARTER_PARTS = re.compile(r"(?:(\d{4})年)?第([一二三四1-4])季度")
@@ -276,7 +277,12 @@ def requested(question: str) -> FactRequest | None:
     if len(periods) > 1 or len(scopes) > 1:
         return None
     text = PERIOD.sub("", SCOPE.sub("", text)).replace("点位", "")
-    units = re.findall(r"(?:多少|几多|幾多)(" + UNIT + ")", text)
+    if company and VOLUME_METRICS.intersection(metrics):
+        # Check all units before stripping suggested quantities, including
+        # “销量按吨是多少”, “单位是吨” and “销量是31200吨吗”.
+        units = re.findall(UNIT, text)
+    else:
+        units = re.findall(r"(?:多少|几多|幾多)(" + UNIT + ")", text)
     explicit = re.search(r"(?:美元|元)/(?:吨|桶|盎司|股)", text)
     basis = re.search(r"[每一/](桶|盎司|吨|股)", text)
     # Leading or embedded suggested prices are never evidence.
@@ -385,6 +391,7 @@ def match_facts(question: str, articles: list[dict], days: list[str]) -> dict | 
             metrics = list(sessions)
     for day in days:
         for entity in entities:
+            volume_unit = None
             for metric in metrics:
                 key = f"{day}，{entity}{period}{scope}{metric}".lstrip("，")
                 matches = [(f, r) for f, r in candidates if r["market_date"] == day
@@ -398,6 +405,12 @@ def match_facts(question: str, articles: list[dict], days: list[str]) -> dict | 
                     return fail(f"{key}的原文单位与指标不符。")
                 if not request.accepts_unit(fact.unit):
                     return fail(f"{key}与提问所用单位不一致。")
+                if metric in VOLUME_METRICS:
+                    # The user may have omitted units altogether. Check the
+                    # matched disclosures for this company and day as well.
+                    if volume_unit is not None and fact.unit != volume_unit:
+                        return fail("原文中产量和销量的单位不一致，请核对单位或分开提问。")
+                    volume_unit = fact.unit
                 source_id = row["id"]
                 if source_id not in sources:
                     fields = {k: row[k] for k in ("feed", "text", "title", "published_at", "source_url") if k in row}
