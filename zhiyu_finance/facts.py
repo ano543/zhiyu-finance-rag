@@ -4,6 +4,7 @@ A fact is read from one clause in one article. A publication day never
 substitutes for a reporting period. Unknown intents stay on the RAG path.
 """
 from dataclasses import asdict, dataclass
+from datetime import date
 from decimal import Decimal
 import re
 from typing import NamedTuple
@@ -56,14 +57,19 @@ COMPANY_SUFFIX = r"(?:科技|股份|电子|矿业|集团|汽车|银行|公司)"
 COMPANY = re.compile(r"[\u4e00-\u9fffA-Za-z]{2,12}?" + COMPANY_SUFFIX)
 QUOTE_METRICS = {"开盘价", "早盘报价", "午间报价", "盘中报价", "收盘价"}
 QUARTER = r"(?:\d{4}年)?第[一二三四1-4]季度"
+QUARTER_PARTS = re.compile(r"(?:(\d{4})年)?第([一二三四1-4])季度")
 MONEY = r"(?:万亿|亿|万|千)?(?:美元|港元|元)"
 CHECK_AMOUNT = (r"[,?。]请?(?:(?:根据|按)(?:公告|财报))?(?:核实|核对|更正|纠正)"
                 r"(?:为?(?:准确|正确|实际)?(?:金额|数字|数值))?")
 QUARTERLY_LOOKUP = re.compile(
-    r"(?:有人说|据说|听说|请问|请核对)?(?P<issuer>[\u4e00-\u9fffA-Za-z]{2,14}?)(?:的)?"
-    rf"(?P<period>{QUARTER}|季度)(?:的)?(?P<metric>营业收入|营收|净利润)(?:为|是|有)?"
+    r"(?:有人说|据说|听说|请问|请核对)?(?P<issuer>[\u4e00-\u9fffA-Za-z]{2,14}?)(?:披露|公布|公告里?)?(?:的)?"
+    rf"(?:(?P<this_year>本年|今年)(?=第))?(?P<period>{QUARTER}|本季度|本季|季度)(?:的)?"
+    r"(?P<metric>营业收入|营收|净利润)真?(?:为|是|有)?"
     rf"(?:多少(?P<unit>{MONEY})?|[+-]?\d+(?:\.\d+)?{MONEY}"
-    rf"(?:吗|{CHECK_AMOUNT}))[?。]?"
+    rf"(?:吗|{CHECK_AMOUNT}))"
+    # 「……真有X吗？请只列远帆实际净利润。」 restates the same issuer and metric.
+    r"(?:[?。,]请?只?(?:列出?|给出|回答)(?P<again>[\u4e00-\u9fffA-Za-z]{2,14}?)(?:的)?"
+    r"(?:实际|准确|正确)?(?P<again_metric>营业收入|营收|净利润))?[?。]?"
 )
 UNIT = r"(?:万亿|亿|万|千)?(?:美元/(?:桶|盎司|吨)|元/(?:克|吨|股|桶|盎司)|美元|港元|元|点|桶|吨|台|辆|座|股|%)"
 AMOUNT = re.compile(rf"([+-]?\d+(?:\.\d+)?)({UNIT})(?![/\d])")
@@ -190,13 +196,25 @@ class FactRequest(NamedTuple):
     scope: str
     unit: str
     basis: str
+    # Only 本年 takes its year from the query. 本季 follows the disclosed period.
+    anchor: str = ""
     conflicting_units: bool = False
 
     def matches_dimensions(self, fact: Fact) -> bool:
         metric_ok = fact.metric in self.metrics or ("报价" in self.metrics and fact.metric in QUOTE_METRICS)
         period_ok = (not self.period or self.period == fact.period
-                     or self.period == "季度" and re.fullmatch(QUARTER, fact.period) is not None)
+                     or self.period == "季度" and re.fullmatch(QUARTER, fact.period) is not None
+                     or self.quarter_ok(fact))
         return fact.entity in self.entities and metric_ok and period_ok and fact.scope == self.scope
+
+    def quarter_ok(self, fact: Fact) -> bool:
+        """With a year in play, 第三季度 and 2026年第三季度 can name the same quarter."""
+        wanted, found = quarter_parts(self.period), quarter_parts(fact.period)
+        if not wanted or not found or wanted[1] != found[1]:
+            return False
+        if wanted[0]:
+            return found[0] in (None, wanted[0])
+        return self.anchor == "本年"
 
     def accepts_unit(self, unit: str) -> bool:
         if self.conflicting_units or (self.basis and not unit.endswith("/" + self.basis)):
@@ -204,6 +222,29 @@ class FactRequest(NamedTuple):
         return not self.unit or bool(re.fullmatch(
             r"(?:万亿|亿|万|千)?" + re.escape(self.unit) + r"(?:/[^/]+)?", unit
         ))
+
+
+def quarter_parts(period: str) -> tuple[str | None, int] | None:
+    match = QUARTER_PARTS.fullmatch(period)
+    if not match:
+        return None
+    number = match[2]
+    return match[1], int(number) if number.isdigit() else "一二三四".index(number) + 1
+
+
+def report_year(year: str | None, quarter: int, published: str) -> str | None:
+    """Only accept completed quarters. Never infer a previous year from the release date."""
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", published):
+        return None
+    try:
+        released = date.fromisoformat(published)
+    except ValueError:
+        return None
+    year = year or published[:4]
+    # Even an explicit year cannot turn a future quarter into an actual result.
+    if int(year) == 0 or (released.year, released.month) <= (int(year), 3 * quarter):
+        return None
+    return year
 
 
 def requested(question: str) -> FactRequest | None:
@@ -258,6 +299,10 @@ def quarterly_request(question: str, articles: list[dict]) -> FactRequest | None
     if not match:
         return None
     issuer = match["issuer"]
+    if match["again"] and (not issuer.startswith(match["again"])
+                           or match["again_metric"].replace("营收", "营业收入")
+                           != match["metric"].replace("营收", "营业收入")):
+        return None
     if COMPANY.fullmatch(issuer):
         names = [issuer]
     elif COMPANY.search(issuer):
@@ -269,7 +314,11 @@ def quarterly_request(question: str, articles: list[dict]) -> FactRequest | None
         names = sorted({m[0] for row in articles for field in ("title", "text")
                         for m in pattern.finditer(compact(row.get(field) or ""))})
     metric = "营业收入" if match["metric"] == "营收" else match["metric"]
-    return FactRequest(names, [metric], match["period"], "", match["unit"] or "", "")
+    period, anchor = match["period"], "本年" if match["this_year"] else ""
+    if period.startswith("本季"):
+        # 本季 is the quarter the disclosure reports, never the calendar quarter of the date.
+        period, anchor = "季度", "本季"
+    return FactRequest(names, [metric], period, "", match["unit"] or "", "", anchor)
 
 
 def match_facts(question: str, articles: list[dict], days: list[str]) -> dict | None:
@@ -286,14 +335,43 @@ def match_facts(question: str, articles: list[dict], days: list[str]) -> dict | 
     # The lookup has a single shared unit, so never silently discard a second one.
     if request.conflicting_units:
         return fail("提问中有不同的单位，请确认单位或分开提问。")
-    entities, metrics, period, scope, *_ = request
-    # Keep conflicting units in the evidence set until after the ambiguity check.
-    candidates = [(fact, row) for row in articles for fact in extract(row["text"])
-                  if request.matches_dimensions(fact)]
-    lines, facts, sources = [], [], {}
+    entities, metrics, period, scope = request[:4]
+    wanted = quarter_parts(period)
+    year = wanted[0] if wanted else None
+    if request.anchor == "本年":
+        if not days:
+            return fail("没有指定查询日期，无法确定「本年」是哪一年。")
+        if len({day[:4] for day in days}) != 1:
+            return fail("查询日期跨年，无法确定「本年」所属年份。")
+        year = days[0][:4]
 
+    # Keep conflicting units and all possible periods for 本季 until ambiguity checks.
+    candidates, resolved = [], {}
+    for row in articles:
+        if days and row.get("market_date") not in days:
+            continue
+        for fact in extract(row["text"]):
+            if not request.matches_dimensions(fact):
+                continue
+            parts = quarter_parts(fact.period)
+            if parts and (year or request.anchor or parts[0]):
+                written, quarter = parts
+                found = report_year(written, quarter, row.get("market_date") or "")
+                if not found:
+                    if not year:
+                        return fail("无法确认报告期或该季度尚未结束，请核对公告。")
+                    continue
+                if year and found != year:
+                    continue
+                resolved[id(fact)] = f"{found}年第{'一二三四'[quarter - 1]}季度"
+            candidates.append((fact, row))
+
+    def report_period(fact):
+        return resolved.get(id(fact), fact.period)
+
+    lines, facts, sources = [], [], {}
     # The most recent publication is not necessarily the most recent quarter.
-    if period == "季度" and len({f.period for f, _ in candidates}) > 1:
+    if period == "季度" and len({report_period(f) for f, _ in candidates}) > 1:
         return fail("材料涵盖多个报告期，请指定季度。")
     # For undated comparisons use the same latest publication day for all legs.
     if not days:
@@ -313,7 +391,7 @@ def match_facts(question: str, articles: list[dict], days: list[str]) -> dict | 
                            and f.entity == entity and f.metric == metric]
                 if not matches:
                     return fail(f"没有可核实的{key}记录。")
-                if len({(f.key, f.number) for f, _ in matches}) != 1:
+                if len({(f.entity, f.metric, report_period(f), f.scope, f.number) for f, _ in matches}) != 1:
                     return fail(f"{key}存在不同口径或相互冲突的记录，请缩小范围。")
                 fact, row = matches[0]
                 if not fact.unit_matches_metric:
@@ -325,8 +403,13 @@ def match_facts(question: str, articles: list[dict], days: list[str]) -> dict | 
                     fields = {k: row[k] for k in ("feed", "text", "title", "published_at", "source_url") if k in row}
                     sources[source_id] = {**fields, "source_id": source_id, "ref": len(sources) + 1, "part": 0}
                 ref = sources[source_id]["ref"]
-                lines.append(f"{day}，{entity}{fact.period}{scope}{fact.metric} {fact.value} {fact.unit} [{ref}]")
-                facts.append({**asdict(fact), "date": day, "source_id": source_id, "ref": ref})
+                label = report_period(fact)
+                note = ""
+                if label != fact.period and fact.period.startswith("第"):
+                    note = f"（原文写作「{fact.period}」，年份按发布日期 {row['market_date']} 判定）"
+                lines.append(f"{day}，{entity}{label}{scope}{fact.metric} {fact.value} {fact.unit} [{ref}]{note}")
+                facts.append({**asdict(fact), "date": day, "source_id": source_id, "ref": ref,
+                              **({"report_period": label} if label != fact.period else {})})
     return {"route": "verified_facts", "answer": "\n".join(lines),
             "sources": list(sources.values()), "facts": facts}
 

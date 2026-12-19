@@ -442,6 +442,7 @@ LICENSES/       许可证与第三方内容归属
 ## 贡献者
 
 - [@leolin6657](https://github.com/leolin6657) 贡献了 [96 道中文金融问答评测](../tests/finance_zh/README.md)、逐题实测记录和离线报告。
+- [@ano543](https://github.com/ano543) 提交了[只读模式下产量问句误拒答的修复方案和回归测试](https://github.com/linma922-ganla/zhiyu-finance-rag/pull/5)，并补充了[美油和布油收盘价的口语评测题](https://github.com/linma922-ganla/zhiyu-finance-rag/pull/6)。
 
 ## 许可与词典来源
 

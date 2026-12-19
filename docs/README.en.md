@@ -87,6 +87,7 @@ BM25 + reciprocal rank fusion is available as an experiment. On two small sets o
 ## Contributors
 
 - [@leolin6657](https://github.com/leolin6657) contributed the [96-question Chinese finance QA benchmark](https://github.com/linma922-ganla/zhiyu-finance-rag/tree/main/tests/finance_zh), per-question results, and offline report.
+- [@ano543](https://github.com/ano543) submitted a [fix and regression tests for false refusals on production volume questions in snapshot mode](https://github.com/linma922-ganla/zhiyu-finance-rag/pull/5) and [conversational Chinese evaluation questions about WTI and Brent closing prices](https://github.com/linma922-ganla/zhiyu-finance-rag/pull/6).
 
 ## License
 

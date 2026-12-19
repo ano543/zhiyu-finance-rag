@@ -114,6 +114,121 @@ class FactTests(unittest.TestCase):
         rows[1]["title"] = "晨曦集团业务动态"
         self.assertEqual(match_facts("晨曦二季度营收多少？", rows, [])["route"], "refusal")
 
+    def test_relative_quarter_questions_from_the_evaluation(self):
+        for question, source, value in [
+            ("2026-11-20 远帆科技本年第三季度净利润多少亿元？", "demo:flash:050", "5.8"),
+            ("2026-11-20 星桥电子披露的本季营业收入是多少亿元？", "demo:flash:054", "52.7"),
+            ("2026-11-20 远帆科技本季净利润真有6.1亿元吗？请只列远帆实际净利润。", "demo:flash:050", "5.8"),
+        ]:
+            with self.subTest(question=question):
+                result = self.rag.answer(question)
+                self.assertEqual(result["route"], "verified_facts")
+                fact, = result["facts"]
+                self.assertEqual((fact["source_id"], fact["value"], fact["unit"], fact["report_period"]),
+                                 (source, value, "亿元", "2026年第三季度"))
+                self.assertIn("原文写作「第三季度」", result["answer"])
+                self.assertNotIn("6.1", result["answer"])
+
+    def test_this_year_needs_a_source_published_after_the_quarter_in_that_year(self):
+        def lookup(question, text, published, days):
+            rows = [dict(id="a", market_date=published, text=text)]
+            return match_facts(question, rows, days)
+
+        question = "远帆科技本年第三季度净利润多少亿元？"
+        result = lookup(question, "远帆科技第三季度净利润为5.8亿元。", "2030-11-20", ["2030-11-20"])
+        self.assertEqual(result["facts"][0]["report_period"], "2030年第三季度")
+        for text, published, days in [
+            # No asked date, so 本年 has no year.
+            ("远帆科技第三季度净利润为5.8亿元。", "2030-11-20", []),
+            # Published before the quarter ended, so the text may mean another year.
+            ("远帆科技第三季度净利润为5.8亿元。", "2030-09-20", ["2030-09-20"]),
+            # A year written in the source wins over the publication date.
+            ("远帆科技2029年第三季度净利润为5.8亿元。", "2030-11-20", ["2030-11-20"]),
+            # Across a year boundary a yearless 第四季度 stays open.
+            ("远帆科技第四季度净利润为5.8亿元。", "2031-01-15", ["2031-01-15"]),
+        ]:
+            with self.subTest(text=text, published=published):
+                result = lookup(question.replace("第三", "第四") if "第四" in text else question,
+                                text, published, days)
+                self.assertEqual(result["route"], "refusal")
+                self.assertFalse(result["sources"])
+
+    def test_written_year_accepts_a_yearless_source_from_that_year_only(self):
+        question = "远帆科技2030年第三季度净利润多少亿元？"
+        rows = [dict(id="a", market_date="2030-11-20", text="远帆科技第三季度净利润为5.8亿元。")]
+        self.assertEqual(match_facts(question, rows, [])["facts"][0]["source_id"], "a")
+        rows.append(dict(id="b", market_date="2030-11-20", text="远帆科技2030年第三季度净利润为5.8亿元。"))
+        self.assertEqual(match_facts(question, rows, [])["route"], "verified_facts")
+        rows.append(dict(id="c", market_date="2030-11-20", text="远帆科技2030年第三季度净利润为6.0亿元。"))
+        self.assertIn("冲突", match_facts(question, rows, [])["answer"])
+        for text, published in [("远帆科技第三季度净利润为5.8亿元。", "2031-11-20"),
+                                ("远帆科技2029年第三季度净利润为5.8亿元。", "2030-11-20")]:
+            with self.subTest(text=text, published=published):
+                rows = [dict(id="a", market_date=published, text=text)]
+                self.assertEqual(match_facts(question, rows, [])["route"], "refusal")
+
+    def test_this_quarter_is_the_reported_quarter_not_the_calendar_quarter(self):
+        texts = ["远帆科技第三季度净利润为5.8亿元。", "远帆科技去年同期净利润为4.6亿元。",
+                 "星桥电子第三季度净利润为6.1亿元。"]
+        rows = [dict(id=str(i), market_date="2030-11-20", text=t) for i, t in enumerate(texts)]
+        result = match_facts("远帆科技本季净利润多少亿元？", rows, ["2030-11-20"])
+        self.assertEqual([(f["source_id"], f["value"]) for f in result["facts"]], [("0", "5.8")])
+        result = match_facts("远帆科技本季净利润真有6.1亿元吗？请只列远帆实际净利润。", rows, ["2030-11-20"])
+        self.assertEqual(result["facts"][0]["value"], "5.8")
+        self.assertNotIn("6.1", result["answer"])
+        rows.append(dict(id="q2", market_date="2030-11-20", text="远帆科技第二季度净利润为5.1亿元。"))
+        result = match_facts("远帆科技本季净利润多少亿元？", rows, ["2030-11-20"])
+        self.assertIn("报告期", result["answer"])
+        self.assertFalse(result["sources"])
+        # Another issuer or metric in the restated request is not the same question.
+        for question in ("远帆科技本季净利润真有6.1亿元吗？请只列星桥实际净利润。",
+                         "远帆科技本季净利润真有6.1亿元吗？请只列远帆实际营收。"):
+            self.assertIsNone(match_facts(question, rows[:3], ["2030-11-20"]), question)
+
+    def test_written_report_year_does_not_prove_the_quarter_has_ended(self):
+        for published in ("2025-11-20", "2026-04-10", "2026-09-30", "2026-10-32"):
+            row = dict(id="early", market_date=published, text="远帆科技2026年第三季度净利润为5.8亿元。")
+            for period in ("本季", "本年第三季度", "2026年第三季度", "季度"):
+                with self.subTest(published=published, period=period):
+                    result = match_facts(f"远帆科技{period}净利润多少亿元？", [row], [published])
+                    self.assertEqual(result["route"], "refusal")
+                    self.assertFalse(result["sources"])
+        row = dict(id="closed", market_date="2026-10-01", text="远帆科技2026年第三季度净利润为5.8亿元。")
+        result = match_facts("远帆科技本年第三季度净利润多少亿元？", [row], ["2026-10-01"])
+        self.assertEqual(result["facts"][0]["source_id"], "closed")
+
+    def test_this_quarter_accepts_a_unique_explicit_prior_year_disclosure(self):
+        row = dict(id="annual", market_date="2027-02-20", text="远帆科技2026年第四季度净利润为5.8亿元。")
+        for days in ([], ["2027-02-20"]):
+            with self.subTest(days=days):
+                result = match_facts("远帆科技本季净利润多少亿元？", [row], days)
+                self.assertEqual(result["route"], "verified_facts")
+                self.assertIn("2026年第四季度", result["answer"])
+                self.assertNotIn("年份按发布日期", result["answer"])
+                self.assertEqual([s["source_id"] for s in result["sources"]], ["annual"])
+        for question, text in [
+            ("远帆科技本年第四季度净利润多少亿元？", row["text"]),
+            ("远帆科技本季净利润多少亿元？", "远帆科技第四季度净利润为5.8亿元。"),
+        ]:
+            result = match_facts(question, [dict(row, text=text)], ["2027-02-20"])
+            self.assertEqual(result["route"], "refusal")
+            self.assertFalse(result["sources"])
+
+    def test_this_quarter_does_not_discard_ambiguous_periods(self):
+        first = dict(id="current", market_date="2026-11-20", text="远帆科技第三季度净利润为5.8亿元。")
+        for other in ("2025年第三季度", "第四季度"):
+            with self.subTest(other=other):
+                second = dict(first, id="other", text=f"远帆科技{other}净利润为4.6亿元。")
+                result = match_facts("远帆科技本季净利润多少亿元？", [first, second], ["2026-11-20"])
+                self.assertEqual(result["route"], "refusal")
+                self.assertFalse(result["sources"])
+
+    def test_numeric_quarter_keeps_the_written_year_as_evidence(self):
+        row = dict(id="q3", market_date="2026-11-20", text="远帆科技2026年第3季度净利润为5.8亿元。")
+        result = match_facts("远帆科技本季净利润多少亿元？", [row], ["2026-11-20"])
+        self.assertIn("2026年第三季度", result["answer"])
+        self.assertNotIn("年份按发布日期", result["answer"])
+
     def test_source_itself_must_use_an_appropriate_unit(self):
         samples = [
             ("明华季度净利润多少？", "明华科技第三季度净利润为34%。"),
